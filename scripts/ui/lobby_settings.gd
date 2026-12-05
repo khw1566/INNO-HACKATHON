@@ -1,0 +1,240 @@
+extends PanelContainer
+## 원본: Excavator-Simulation/site-prototype/scripts/lobby_settings.gd
+## 설정 패널(로비·일시정지 공용). 탭 = 그래픽·오디오·조작·기타. 값은 user://settings.cfg에 저장.
+## 강화학습 탭은 제거했고, 기타 탭에 LLM 브리지 주소와 연결 시험 버튼을 둔다.
+
+signal closed
+signal graphics_saved(config: ConfigFile)
+
+const CabViewSettings = preload("res://scripts/ui/cab_view_settings.gd")
+const LodSettings = preload("res://scripts/ui/lod_settings.gd")
+const GRAPHICS := [
+	["shadows", "그림자 품질", ["끄기", "낮음", "중간", "높음"], 3],
+	["antialiasing", "안티에일리어싱", ["끄기", "2× MSAA", "4× MSAA", "8× MSAA"], 1],
+	["textures", "텍스처 품질", ["낮음", "중간", "높음"], 2],
+	["fog", "연무 효과", ["끄기", "켜기"], 1],
+	LodSettings.OPTION,
+]
+const VOLUME := ["0%", "25%", "50%", "75%", "100%"]
+const AUDIO := [
+	["master", "마스터 음량", VOLUME, 3],
+	["effects", "효과음", VOLUME, 3],
+	["alarm", "경보음", VOLUME, 4],
+]
+const CONTROLS := [
+	["mouse_sensitivity", "마우스 감도", ["50%", "70%", "100%", "130%"], 2],
+	["joy_deadzone", "조이스틱 데드존", ["5%", "10%", "15%", "20%"], 1],
+]
+const SECTIONS := {"graphics": GRAPHICS, "audio": AUDIO, "controls": CONTROLS}
+const TABS := ["그래픽", "오디오", "조작", "기타"]
+const KEY_GUIDE := "W/S 가속·브레이크  A/D 조향  1/2/3 전진·중립·후진  Space 주차 브레이크\nR/F 포크  T/G 틸트  H 경적  L/B 전조등·경광등  J 벨트  I/K 시동  P 전화 무시  F1 시점  Esc 일시정지"
+const BRIDGE_URL := "http://127.0.0.1:8765"
+
+var choices: Dictionary = {}
+var config := ConfigFile.new()
+var saved: Dictionary = {}
+var tabs: TabContainer
+var apply: Button
+var feedback: Label
+var bridge_status: Label
+var http: HTTPRequest
+var in_game := false
+
+
+func _ready() -> void:
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
+	add_child(body)
+	var heading := Label.new()
+	heading.text = "설정"
+	heading.add_theme_font_size_override("font_size", 32)
+	body.add_child(heading)
+	tabs = TabContainer.new()
+	tabs.custom_minimum_size = Vector2(600, 300)
+	tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(tabs)
+	for tab: String in TABS:
+		var pane := MarginContainer.new()
+		pane.name = tab
+		pane.add_theme_constant_override("margin_top", 14)
+		tabs.add_child(pane)
+		match tab:
+			"그래픽": build_options(pane, GRAPHICS)
+			"오디오": build_options(pane, AUDIO)
+			"조작":
+				var rows := build_options(pane, CONTROLS)
+				var guide := Label.new()
+				guide.text = KEY_GUIDE
+				guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				guide.add_theme_font_size_override("font_size", 14)
+				guide.modulate.a = 0.85
+				rows.add_child(guide)
+			"기타": build_misc(pane)
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 9)
+	body.add_child(footer)
+	feedback = Label.new()
+	feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	feedback.add_theme_font_size_override("font_size", 14)
+	footer.add_child(feedback)
+	var back := Button.new()
+	back.text = "돌아가기"
+	back.custom_minimum_size = Vector2(99, 38)
+	back.pressed.connect(func() -> void: closed.emit())
+	footer.add_child(back)
+	apply = Button.new()
+	apply.text = "저장하기"
+	apply.custom_minimum_size = Vector2(96, 38)
+	apply.pressed.connect(save_values)
+	footer.add_child(apply)
+	tabs.tab_changed.connect(func(_tab: int) -> void: show_feedback(false))
+	http = HTTPRequest.new()
+	http.timeout = 3.0
+	add_child(http)
+	http.request_completed.connect(_on_health)
+
+
+func build_options(pane: Control, fields: Array) -> VBoxContainer:
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 8)
+	pane.add_child(rows)
+	for field: Array in fields:
+		var key: String = field[0]
+		var row := HBoxContainer.new()
+		row.custom_minimum_size.y = 39
+		rows.add_child(row)
+		var label := Label.new()
+		label.text = field[1]
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(label)
+		var choice := OptionButton.new()
+		choice.custom_minimum_size.x = 184
+		choice.tooltip_text = field[1] + " 설정값"
+		if key == LodSettings.OPTION[0]:
+			choice.tooltip_text = "높을수록 멀리 있는 물체의 세부 형태를 더 오래 유지합니다."
+		for option: String in field[2]:
+			choice.add_item(option)
+		choice.item_selected.connect(func(_index: int) -> void: refresh_dirty())
+		row.add_child(choice)
+		choices[key] = choice
+	return rows
+
+
+func build_misc(pane: Control) -> void:
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 10)
+	pane.add_child(rows)
+	var lang := Label.new()
+	lang.text = "언어: 한국어 (고정)"
+	rows.add_child(lang)
+	var bridge_row := HBoxContainer.new()
+	bridge_row.add_theme_constant_override("separation", 9)
+	rows.add_child(bridge_row)
+	var addr := Label.new()
+	addr.text = "AI 피드백 브리지: %s" % BRIDGE_URL
+	addr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bridge_row.add_child(addr)
+	var test := Button.new()
+	test.text = "연결 시험하기"
+	test.custom_minimum_size = Vector2(130, 36)
+	test.pressed.connect(test_bridge)
+	bridge_row.add_child(test)
+	bridge_status = Label.new()
+	bridge_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bridge_status.add_theme_font_size_override("font_size", 14)
+	bridge_status.text = "브리지가 꺼져 있어도 결과 화면은 오프라인 피드백으로 동작합니다."
+	rows.add_child(bridge_status)
+
+
+func test_bridge() -> void:
+	bridge_status.text = "연결 확인 중…"
+	http.cancel_request()
+	if http.request(BRIDGE_URL + "/health") != OK:
+		bridge_status.text = "요청을 보내지 못했습니다. 오프라인 피드백을 사용합니다."
+
+
+func _on_health(result: int, code: int, _headers: PackedStringArray, data: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		bridge_status.text = "브리지에 연결할 수 없습니다(start_bridge.bat 실행 여부 확인). 오프라인 피드백을 사용합니다."
+		return
+	var parsed: Variant = JSON.parse_string(data.get_string_from_utf8())
+	var has_key: bool = parsed is Dictionary and bool(parsed.get("has_key", false))
+	bridge_status.text = "브리지 연결됨" + ("" if has_key else " · API 키가 없어 오프라인 피드백을 사용합니다.")
+
+
+func open_settings() -> void:
+	config = ConfigFile.new()
+	var result := config.load(CabViewSettings.PATH)
+	saved.clear()
+	for section: String in SECTIONS:
+		read_section(section, SECTIONS[section])
+	tabs.current_tab = 0
+	apply.disabled = true
+	show_feedback(false)
+	if result not in [OK, ERR_FILE_NOT_FOUND]:
+		feedback.text = "설정 파일을 읽지 못해 기본값을 표시합니다."
+	show()
+	tabs.get_tab_bar().grab_focus()
+
+
+func read_section(section: String, fields: Array) -> void:
+	for field: Array in fields:
+		var key: String = field[0]
+		var index := CabViewSettings.option(config, section, field)
+		saved[key] = index
+		choices[key].select(index)
+
+
+func show_feedback(stored: bool) -> void:
+	var prefix := "저장했습니다. " if stored else ""
+	match tabs.current_tab:
+		0: feedback.text = prefix + "그림자·안티에일리어싱·LOD는 바로 적용됩니다."
+		1: feedback.text = prefix + "음량은 바로 적용됩니다."
+		_: feedback.text = prefix.strip_edges()
+
+
+func refresh_dirty() -> void:
+	apply.disabled = true
+	for key: String in choices:
+		if choices[key].selected != saved[key]:
+			apply.disabled = false
+			break
+	show_feedback(false)
+
+
+func save_values() -> void:
+	for section: String in SECTIONS:
+		for field: Array in SECTIONS[section]:
+			config.set_value(section, field[0], choices[field[0]].selected)
+	if config.save(CabViewSettings.PATH) != OK:
+		feedback.text = "설정값을 저장하지 못했습니다."
+		return
+	for key: String in choices:
+		saved[key] = choices[key].selected
+	apply.disabled = true
+	apply_config(config, get_viewport())
+	graphics_saved.emit(config)
+	show_feedback(true)
+
+
+## 저장된 설정을 화면·오디오에 적용한다(로비·메인 시작 시에도 호출).
+static func apply_config(cfg: ConfigFile, viewport: Viewport) -> void:
+	if viewport:
+		var aa: int = CabViewSettings.option(cfg, "graphics", GRAPHICS[1])
+		viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X][aa]
+		LodSettings.apply_viewport(viewport, LodSettings.level(cfg))
+		var shadows: int = CabViewSettings.option(cfg, "graphics", GRAPHICS[0])
+		RenderingServer.directional_shadow_atlas_set_size([1024, 1024, 2048, 3072][shadows], true)
+	var master: int = CabViewSettings.option(cfg, "audio", AUDIO[0])
+	var bus := AudioServer.get_bus_index("Master")
+	if bus >= 0:
+		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(0.0001, master / 4.0)))
+		AudioServer.set_bus_mute(bus, master == 0)
+
+
+static func load_and_apply(viewport: Viewport) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(CabViewSettings.PATH)
+	apply_config(cfg, viewport)
