@@ -686,17 +686,31 @@ func _update_engine_rpm(throttle: float, direction: int, parked: bool, dt: float
 	state.engine_rpm = lerpf(current_rpm, target_rpm, 1.0 - exp(-dt / response))
 
 
+## 물리 틱: 포크 충돌체와 ForkTip 높이에 필요한 마스트 자세만 갱신한다.
+## 조작부·바퀴·조명·계기판은 물리에 관여하지 않으므로 렌더 프레임(_process)에서 갱신한다.
 func _pose_visual(_dt: float) -> void:
 	if visual == null or not visual.has_method("pose_controls"):
 		state.fork_tip_height = _fork_tip.global_position.y
+		return
+	visual.pose_mechanisms(_visual_lift(state.lift), state.tilt, state.side_shift)
+	state.fork_tip_height = _fork_tip.global_position.y
+	if _dt <= 0.0:
+		_pose_cosmetic()
+
+
+func _process(_delta: float) -> void:
+	if not frozen:
+		_pose_cosmetic()
+
+
+func _pose_cosmetic() -> void:
+	if visual == null or not visual.has_method("pose_controls"):
 		return
 	var i := last_input
 	visual.pose_controls(i.steer, i.throttle, i.service_brake, i.key_state, i.direction, i.parking_brake,
 		i.lift, i.tilt, i.side_shift, i.horn)
 	visual.pose_wheels(state.steer_angle / deg_to_rad(P.MAX_STEER_DEG), state.wheel_travel)
-	visual.pose_mechanisms(_visual_lift(state.lift), state.tilt, state.side_shift)
 	visual.pose_lights(state.headlamps, 1.0 if state.brake_light else 0.0, state.beacon, _time)
-	state.fork_tip_height = _fork_tip.global_position.y
 	if visual.has_method("pose_instruments"):
 		visual.pose_instruments(state)
 
