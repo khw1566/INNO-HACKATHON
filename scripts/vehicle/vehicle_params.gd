@@ -85,7 +85,8 @@ const FALL_IMPACT := 9000.0  # N·s 근사 충격량
 # --- 전도(A2-30~31) ---
 const TIP_ACCEL_TAU := 0.15  # s, 가속도 저역통과
 ## 들린 하중이 마스트를 흔들어 횡가속을 키우는 효과(게임 근사): 1 + k × 포크높이 × 하중/1000.
-const MAST_SWAY_K := 1.2
+const MAST_SWAY_K := 0.3  # 높이 든 하중의 마스트 휨에 의한 횡가속 증폭(1.5 m·1 t에서 약 1.45배)
+const TIP_ACCEL_MAX_G := 0.8  # 타이어 접지력 한계. 이보다 큰 수평 가속(충돌·접촉 튐)은 전도 모멘트로 쓰지 않는다
 const TIP_MAST_COM_RISE := 0.12  # m, 최대 높이에서 상승하는 무부하 무게중심
 const TIP_HOLD := 0.25  # s
 const TIP_WARN := 0.7

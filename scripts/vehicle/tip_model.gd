@@ -2,7 +2,8 @@ class_name ForkliftTipModel
 extends Node
 ## 전도 위험(A2-30). 3점 지지(앞바퀴 좌·우 접지점 + 후륜 액슬 중앙 피벗) 안정 삼각형.
 ## 합성 무게중심(차체 + 하중)을 유효 중력 g_eff = g − a 방향으로 지면에 투영하고, 삼각형 변까지의
-## 최소 거리 d로 tip_risk = (1 − d / d_ref) / tip_threshold_scale 를 만든다(0..1.5). 1 이상이면 전도.
+## 최소 거리 d로 tip_risk = (1 − d / d_ref) / tip_threshold_scale 를 만든다(0..1.5, 경고·판정 표시용).
+## 실제 전도는 난이도와 무관하게 합성 무게중심의 투영점이 삼각형 밖(d ≤ 0)으로 나갈 때만 일어난다(is_beyond_edge).
 
 const P := preload("res://scripts/vehicle/vehicle_params.gd")
 
@@ -67,6 +68,10 @@ func update(body: RigidBody3D, dt: float, load_mass: float, load_com: Vector3, f
 	_has_prev = true
 	var basis_inv := body.global_transform.basis.orthonormalized().inverse()
 	var a_local := basis_inv * a_world
+	# 전도 모멘트는 타이어가 지면에 전달하는 수평력에서 생긴다. 서스펜션 튐(수직 가속)은 버리고,
+	# 접지력 한계를 넘는 수평 가속(벽·화물 충돌 순간의 속도 튐)은 한계값으로 자른다.
+	a_local.y = 0.0
+	a_local = a_local.limit_length(P.TIP_ACCEL_MAX_G * P.GRAVITY)
 	var k := clampf(dt / (P.TIP_ACCEL_TAU + dt), 0.0, 1.0)
 	accel_local = accel_local.lerp(a_local, k)
 	var g_local := basis_inv * Vector3(0, -P.GRAVITY, 0)
@@ -76,8 +81,13 @@ func update(body: RigidBody3D, dt: float, load_mass: float, load_com: Vector3, f
 		com = (com * P.MASS + load_com * load_mass) / (P.MASS + load_mass)
 	combined_com = com
 	var sway := 1.0 + P.MAST_SWAY_K * maxf(fork_height, 0.0) * load_mass / 1000.0
-	var a_eff := Vector3(accel_local.x * sway, accel_local.y, accel_local.z)
+	var a_eff := Vector3(accel_local.x * sway, 0.0, accel_local.z)
 	var r := margin_for(com, g_local - a_eff)
 	margin = r["d"]
 	critical_edge = r["edge"]
 	tip_risk = clampf((1.0 - margin / d_ref) / maxf(threshold_scale, 0.1), 0.0, 1.5)
+
+
+## 합성 무게중심의 투영점이 안정 삼각형 변에 닿았거나 넘었는가.
+func is_beyond_edge() -> bool:
+	return margin <= 0.0

@@ -555,14 +555,14 @@ func _apply_stability(_dt: float) -> void:
 func _update_tip(dt: float, steer: float, speed_kmh: float) -> void:
 	var risk: float = tip_model.tip_risk
 	tip_warning = risk > P.TIP_WARN
-	if _fork_tip.global_position.y - global_position.y >= P.TIP_HIGH_FORK_M \
-			and absf(speed_kmh) >= P.TIP_HIGH_SPEED_KMH and absf(steer) >= P.TIP_SHARP_STEER:
-		start_lateral_rollover(steer, "high_fork_turn")
-		return
-	if risk >= 1.0:
+	# 전도는 합성 무게중심(차체 + 마스트 상승 + 하중)이 안정 삼각형 밖으로 나가 TIP_HOLD 동안 유지될 때만 일어난다.
+	# 포크를 높이 든 채 빠르게 선회한 경우도 같은 물리 판정으로 넘어지고, 원인 표시만 high_fork_turn으로 남긴다.
+	if tip_model.is_beyond_edge():
 		_tip_timer += dt
 		if _tip_timer >= P.TIP_HOLD:
-			_tip_over(tip_model.critical_edge, risk, "stability")
+			var high_fork := _fork_tip.global_position.y - global_position.y >= P.TIP_HIGH_FORK_M \
+				and absf(speed_kmh) >= P.TIP_HIGH_SPEED_KMH and absf(steer) >= P.TIP_SHARP_STEER
+			_tip_over(tip_model.critical_edge, maxf(risk, 1.0), "high_fork_turn" if high_fork else "stability")
 	else:
 		_tip_timer = 0.0
 
