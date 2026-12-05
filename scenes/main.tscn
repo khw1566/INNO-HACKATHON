@@ -1,0 +1,105 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_sugp2"]
+[ext_resource type="PackedScene" path="res://assets/forklift_placeholder/forklift_placeholder.tscn" id="2_jyhfs"]
+[ext_resource type="Script" path="res://assets/forklift_placeholder/forklift_placeholder.gd" id="3_tbgi4"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_tefeu"]
+size = Vector3(60, 0.2, 60)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_o6xl0"]
+albedo_color = Color(0.5529412, 0.56078434, 0.53333336, 1)
+roughness = 0.95
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_tipki"]
+material = SubResource("StandardMaterial3D_o6xl0")
+size = Vector2(60, 60)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_85g3d"]
+size = Vector3(1.1, 1.2, 2.4)
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_choun"]
+sky_top_color = Color(0.44705883, 0.63529414, 0.80784315, 1)
+sky_horizon_color = Color(0.827451, 0.88235295, 0.8745098, 1)
+ground_bottom_color = Color(0.6039216, 0.6313726, 0.5764706, 1)
+ground_horizon_color = Color(0.74509805, 0.79607844, 0.7647059, 1)
+sun_angle_max = 7.0
+sun_curve = 5.5
+
+[sub_resource type="Sky" id="Sky_ya4ey"]
+sky_material = SubResource("ProceduralSkyMaterial_choun")
+
+[sub_resource type="Environment" id="Environment_eb6dy"]
+background_mode = 2
+sky = SubResource("Sky_ya4ey")
+ambient_light_source = 3
+ambient_light_color = Color(0.8980392, 0.9098039, 0.8235294, 1)
+ambient_light_sky_contribution = 0.6
+ambient_light_energy = 0.63
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.77254903, 0.8352941, 0.80784315, 1)
+fog_density = 0.002
+fog_sky_affect = 0.28
+
+[node name="Main" type="Node3D" unique_id=263933316]
+script = ExtResource("1_sugp2")
+
+[node name="World" type="Node3D" parent="." unique_id=1778448239]
+
+[node name="TempFloor" type="StaticBody3D" parent="World" unique_id=1980249906]
+collision_layer = 65
+collision_mask = 0
+
+[node name="Collision" type="CollisionShape3D" parent="World/TempFloor" unique_id=1498214383]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+shape = SubResource("BoxShape3D_tefeu")
+
+[node name="Mesh" type="MeshInstance3D" parent="World/TempFloor" unique_id=828924066]
+mesh = SubResource("PlaneMesh_tipki")
+
+[node name="Markers" type="Node3D" parent="World" unique_id=456103253]
+
+[node name="PlayerSpawn" type="Marker3D" parent="World/Markers" unique_id=1249007961]
+
+[node name="Forklift" type="RigidBody3D" parent="." unique_id=684130576 groups=["forklift"]]
+collision_layer = 2
+collision_mask = 345
+mass = 2600.0
+freeze = true
+freeze_mode = 1
+
+[node name="Col_Chassis" type="CollisionShape3D" parent="Forklift" unique_id=1895002681]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, -0.8)
+shape = SubResource("BoxShape3D_85g3d")
+
+[node name="Visual" type="Node3D" parent="Forklift" unique_id=1311793150 instance=ExtResource("2_jyhfs")]
+script = ExtResource("3_tbgi4")
+
+[node name="Npcs" type="Node3D" parent="." unique_id=1233607799]
+
+[node name="Directors" type="Node" parent="." unique_id=1835395946]
+
+[node name="HazardDirector" type="Node" parent="Directors" unique_id=873222260]
+
+[node name="Shift" type="Node" parent="Directors" unique_id=1178280502]
+
+[node name="Recorder" type="Node" parent="Directors" unique_id=661109622]
+
+[node name="CameraRig" type="Node3D" parent="." unique_id=573351506]
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=677744571]
+transform = Transform3D(0.8047241, -0.17236564, 0.56807494, 0, 0.9569206, 0.29034945, -0.5936489, -0.2336512, 0.77005714, 4.5, 3.2, 5.5)
+current = true
+fov = 60.0
+
+[node name="Hud" type="CanvasLayer" parent="." unique_id=2109689195]
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1352428607]
+transform = Transform3D(0.81915206, 0.45198438, -0.35312894, 0, 0.6156615, 0.7880107, 0.57357645, -0.6455006, 0.5043204, 0, 0, 0)
+light_color = Color(1, 0.94509804, 0.8627451, 1)
+light_energy = 1.15
+shadow_enabled = true
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1979809521]
+environment = SubResource("Environment_eb6dy")

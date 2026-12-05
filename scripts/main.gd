@@ -1,0 +1,38 @@
+extends Node3D
+## 메인 조립 씬. 난이도 로드·시계 리셋 후, 각 자리(World, Forklift, Npcs, Directors/*, CameraRig, Hud)의
+## 노드에 setup(main)이 있으면 호출한다(덕 타이핑). 다른 트랙은 자기 씬을 자리에 끼워 넣기만 하면 된다.
+
+const SLOTS := ["World", "Forklift", "Npcs", "Directors/HazardDirector", "Directors/Shift",
+	"Directors/Recorder", "CameraRig", "Hud"]
+
+## 맵 교체 전 기본 스폰(앞액슬 지면점).
+const DEFAULT_SPAWN := Transform3D.IDENTITY
+
+
+func _ready() -> void:
+	GameConfig.load_difficulty()
+	SimClock.reset()
+	EventBus.clear_log()
+	place_forklift_at_spawn()
+	for path in SLOTS:
+		var slot := get_node_or_null(path)
+		if slot == null:
+			continue
+		# 자리 노드 자체 또는 그 바로 아래 인스턴스가 setup을 가질 수 있다.
+		for n in [slot] + slot.get_children():
+			if n.has_method("setup"):
+				n.call("setup", self)
+
+
+## 맵의 Markers/PlayerSpawn(전체 계획서 5.9)이 있으면 지게차를 거기로 옮긴다.
+func place_forklift_at_spawn() -> void:
+	var forklift := get_node_or_null("Forklift") as Node3D
+	if forklift == null:
+		return
+	var spawn := get_node("World").find_child("PlayerSpawn", true, false) as Node3D
+	forklift.global_transform = spawn.global_transform if spawn else DEFAULT_SPAWN
+
+
+## 그룹 forklift의 첫 노드(다른 트랙이 차량을 찾을 때 경로 대신 사용).
+func get_forklift() -> Node:
+	return get_tree().get_first_node_in_group(Contracts.GROUP_FORKLIFT)
