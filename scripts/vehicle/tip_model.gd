@@ -3,7 +3,8 @@ extends Node
 ## 전도 위험(A2-30). 3점 지지(앞바퀴 좌·우 접지점 + 후륜 액슬 중앙 피벗) 안정 삼각형.
 ## 합성 무게중심(차체 + 하중)을 유효 중력 g_eff = g − a 방향으로 지면에 투영하고, 삼각형 변까지의
 ## 최소 거리 d로 tip_risk = (1 − d / d_ref) / tip_threshold_scale 를 만든다(0..1.5, 경고·판정 표시용).
-## 실제 전도는 난이도와 무관하게 합성 무게중심의 투영점이 삼각형 밖(d ≤ 0)으로 나갈 때만 일어난다(is_beyond_edge).
+## 실제 전도는 화물을 싣고(TIP_MIN_LOAD_KG 이상) 포크를 TIP_MIN_FORK_M 이상 든 상태에서, 합성 무게중심의
+## 투영점이 삼각형 밖(d ≤ 0)으로 나갈 때만 일어난다(is_beyond_edge). 빈 차나 포크를 내린 운반은 전도하지 않는다.
 
 const P := preload("res://scripts/vehicle/vehicle_params.gd")
 
@@ -13,6 +14,7 @@ var tip_risk := 0.0
 var margin := 0.0  # d(m)
 var d_ref := 1.0
 var threshold_scale := 1.0
+var tip_enabled := false  # 지금 자세에서 실제 전도가 가능한가(하중 + 포크 높이)
 var critical_edge := -1  # 0 = 앞액슬, 1 = 오른쪽(-X) 변, 2 = 왼쪽(+X) 변
 var combined_com := P.CENTER_OF_MASS
 var accel_local := Vector3.ZERO  # 저역통과된 차체 가속도(로컬)
@@ -53,6 +55,7 @@ static func margin_for(com: Vector3, g: Vector3) -> Dictionary:
 
 func reset() -> void:
 	tip_risk = 0.0
+	tip_enabled = false
 	critical_edge = -1
 	accel_local = Vector3.ZERO
 	_has_prev = false
@@ -86,8 +89,11 @@ func update(body: RigidBody3D, dt: float, load_mass: float, load_com: Vector3, f
 	margin = r["d"]
 	critical_edge = r["edge"]
 	tip_risk = clampf((1.0 - margin / d_ref) / maxf(threshold_scale, 0.1), 0.0, 1.5)
+	tip_enabled = load_mass >= P.TIP_MIN_LOAD_KG and fork_height >= P.TIP_MIN_FORK_M
+	if not tip_enabled:
+		tip_risk = minf(tip_risk * P.TIP_IDLE_RISK_SCALE, P.TIP_WARN * 0.95)
 
 
 ## 합성 무게중심의 투영점이 안정 삼각형 변에 닿았거나 넘었는가.
 func is_beyond_edge() -> bool:
-	return margin <= 0.0
+	return tip_enabled and margin <= 0.0

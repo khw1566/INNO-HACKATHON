@@ -85,10 +85,14 @@ const FALL_IMPACT := 9000.0  # N·s 근사 충격량
 # --- 전도(A2-30~31) ---
 const TIP_ACCEL_TAU := 0.15  # s, 가속도 저역통과
 ## 들린 하중이 마스트를 흔들어 횡가속을 키우는 효과(게임 근사): 1 + k × 포크높이 × 하중/1000.
-const MAST_SWAY_K := 0.3  # 높이 든 하중의 마스트 휨에 의한 횡가속 증폭(1.5 m·1 t에서 약 1.45배)
+const MAST_SWAY_K := 1.2  # 높이 든 하중의 마스트 휨에 의한 횡가속 증폭(1.2 m·1 t에서 약 2.4배). 전도는 하중+포크 상승 때만 가능
 const TIP_ACCEL_MAX_G := 0.8  # 타이어 접지력 한계. 이보다 큰 수평 가속(충돌·접촉 튐)은 전도 모멘트로 쓰지 않는다
 const TIP_MAST_COM_RISE := 0.12  # m, 최대 높이에서 상승하는 무부하 무게중심
 const TIP_HOLD := 0.25  # s
+## 실제 전도는 화물을 싣고 포크를 이 높이 이상 든 상태에서만 일어난다. 그 밖에는 안정 여유가 줄어도 경고만 약하게 표시한다.
+const TIP_MIN_LOAD_KG := 100.0
+const TIP_MIN_FORK_M := 0.6  # m, 지면 기준 포크 높이
+const TIP_IDLE_RISK_SCALE := 0.6  # 전도 불가 상태의 위험도 배율(경고 기준 아래로 유지)
 const TIP_WARN := 0.7
 const TIP_HIGH_FORK_M := 1.20
 const TIP_HIGH_SPEED_KMH := 15.0

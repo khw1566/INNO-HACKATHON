@@ -84,24 +84,14 @@ func _high_speed_turn(test, steer: float) -> void:
 	test.input.lift = 0.0
 	test.check(test.state().speed_kmh >= 15.5 and not truck.tipped,
 		"raised empty forks can reach 15 km/h in a straight line (%.2f km/h, lift %.2f)" % [test.state().speed_kmh, test.state().lift])
-	var outside := -steer * truck.global_basis.x
 	for tick in 60:
 		test.input.steer = move_toward(test.input.steer, steer, truck.input_router.steer_rate / 60.0)
 		await physics_frame
 		if truck.tipped:
 			break
-	test.check(events.size() == 1 and events[0]["trigger"] == "high_fork_turn"
-		and float(events[0]["speed_kmh"]) >= 15.0 and float(events[0]["fork_height"]) >= 1.2,
-		"sharp turn tips once outside the turn (steer %.0f, %s)" % [steer, events])
+	# 빈 포크는 높이 들고 급선회해도 전도하지 않는다(전도는 하중 + 포크 상승 상태에서만).
 	await test.ticks(60)
-	test.check(not truck.tip_lock and truck.global_basis.y.dot(outside) > 0.65,
-		"body visibly rolls outward while the scene stays active (%.2f)" % truck.global_basis.y.dot(outside))
-	for tick in 420:
-		if truck.tip_lock:
-			break
-		await physics_frame
-	test.check(truck.tip_lock and absf(truck.global_basis.y.dot(Vector3.UP)) < 0.20
-		and truck.linear_velocity.length() < 0.35 and truck.angular_velocity.length() < 0.35,
-		"body comes to rest on its side before the end signal")
-	test.check(events.size() == 1, "rollover remains a single event")
+	test.check(events.is_empty() and not truck.tipped and truck.global_basis.y.dot(Vector3.UP) > 0.9,
+		"empty raised forks do not tip in a sharp turn (steer %.0f, %s)" % [steer, events])
+	test.check(truck.tip_model.tip_risk < VehicleParams.TIP_WARN, "no tip warning without a load")
 	bus.tip_over.disconnect(on_tip)
