@@ -237,6 +237,40 @@ static func use_vertex_colors(root: Node) -> void:
 				material.vertex_color_use_as_albedo = true
 
 
+## 메시를 목표 삼각형 수 근처로 줄인 사본(Godot LOD 생성기의 인덱스를 그대로 쓴다). 실패하면 원본을 돌려준다.
+static func simplified_mesh(source: Mesh, target_triangles: int) -> Mesh:
+	var total := 0
+	for surface in source.get_surface_count():
+		total += _triangle_count(source.surface_get_arrays(surface))
+	if total <= target_triangles:
+		return source
+	var ratio := float(target_triangles) / total
+	var out := ArrayMesh.new()
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		var importer := ImporterMesh.new()
+		importer.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		# 평면 음영(정점 공유 없음) GLB도 줄도록 법선 각도 제한을 풀어 위치 기준으로 병합한다.
+		importer.generate_lods(180.0, 180.0, [])
+		var want := int(_triangle_count(arrays) * ratio) * 3
+		var best := PackedInt32Array()
+		for lod in importer.get_surface_lod_count(0):
+			var indices := importer.get_surface_lod_indices(0, lod)
+			if best.is_empty() or absi(indices.size() - want) < absi(best.size() - want):
+				best = indices
+		if not best.is_empty() and best.size() < _triangle_count(arrays) * 3:
+			arrays[Mesh.ARRAY_INDEX] = best
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(surface, source.surface_get_material(surface))
+		out.surface_set_name(surface, source.surface_get_name(surface))
+	return out
+
+
+static func _triangle_count(arrays: Array) -> int:
+	var indices = arrays[Mesh.ARRAY_INDEX]
+	return (indices.size() if indices else arrays[Mesh.ARRAY_VERTEX].size()) / 3
+
+
 ## 노드 하위 메시 전체의 로컬 AABB(루트 변환 제외).
 static func aabb_of(n: Node3D) -> AABB:
 	return _aabb_rec(n, Transform3D.IDENTITY, true)

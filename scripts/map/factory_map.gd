@@ -19,6 +19,8 @@ const BARK_TEXTURE := preload("res://assets/materials/tree_bark.png")
 const BARK_NORMAL := preload("res://assets/materials/tree_bark_normal.png")
 
 const REUSE := "res://assets/reuse/props/"
+## 배경 소나무 한 그루의 목표 삼각형 수(원본 약 15,300).
+const PINE_TRIANGLES := 7500
 const ROAD_Y := -0.60
 const SITE_SIZE := Vector2(70.0, 44.0)
 const BACKGROUND_BAND := 15.0
@@ -1063,9 +1065,17 @@ func _build_trees(parent: Node3D, asset: String, group_name: String, trees: Arra
 	crown.height = 2.0
 	crown.radial_segments = 6
 	crown.rings = 3
+	var simplified := {}
 	for cell: Vector2i in cells:
 		var transforms: Array[Transform3D] = cells[cell]
 		var batch := _multimesh_glb(groups, REUSE + asset, "Cell_%d_%d" % [cell.x, cell.y], transforms)
+		# 소나무 GLB는 그루당 약 1.5만 삼각형이라 18그루가 화면 삼각형의 절반을 차지한다. 펜스 밖 배경이므로 줄인다.
+		if pine:
+			for mesh: MultiMeshInstance3D in batch.get_children():
+				var source := mesh.multimesh.mesh
+				if not simplified.has(source):
+					simplified[source] = PropBuilder.simplified_mesh(source, PINE_TRIANGLES)
+				mesh.multimesh.mesh = simplified[source]
 		_tint_plants(batch, colors, foliage_meshes, bark_surfaces)
 		for mesh: MultiMeshInstance3D in batch.get_children():
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

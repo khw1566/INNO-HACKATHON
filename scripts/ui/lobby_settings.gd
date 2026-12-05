@@ -14,7 +14,8 @@ const Rugged = preload("res://scripts/ui/rugged_surface.gd")
 const FeedbackClient = preload("res://scripts/feedback/feedback_client.gd")
 const GRAPHICS := [
 	["shadows", "그림자 품질", ["끄기", "낮음", "중간", "높음"], 3],
-	["antialiasing", "안티에일리어싱", ["끄기", "2× MSAA", "4× MSAA", "8× MSAA"], 1],
+	# FXAA는 화면 후처리라 Intel UHD에서 2× MSAA보다 GPU 약 3 ms 싸다(docs/perf.md 프레임 분해).
+	["antialiasing", "안티에일리어싱", ["끄기", "FXAA", "2× MSAA", "4× MSAA", "8× MSAA"], 1],
 	["textures", "텍스처 품질", ["낮음", "중간", "높음"], 2],
 	["fog", "연무 효과", ["끄기", "켜기"], 1],
 	LodSettings.OPTION,
@@ -293,7 +294,8 @@ func save_values() -> void:
 static func apply_config(cfg: ConfigFile, viewport: Viewport, scene: Node = null) -> void:
 	if viewport:
 		var aa: int = CabViewSettings.option(cfg, "graphics", GRAPHICS[1])
-		viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X][aa]
+		viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X][aa]
+		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if aa == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
 		LodSettings.apply_viewport(viewport, LodSettings.level(cfg))
 		var shadows: int = CabViewSettings.option(cfg, "graphics", GRAPHICS[0])
 		RenderingServer.directional_shadow_atlas_set_size([1024, 1024, 2048, 3072][shadows], true)
