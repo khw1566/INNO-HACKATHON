@@ -28,6 +28,7 @@ const SIDE_DOOR_Z := 6.0
 const ZONE_HEIGHT := 6.0
 const WALK_WIDTH := 1.2
 const VISIBILITY_FAR := 80.0
+const SCENERY_CELL := 24.0
 
 ## 구역 표(계획서 A1 3장). rect = (중심 X, 중심 Z, 크기 X, 크기 Z). 그리는 순서 = 미니맵 순서.
 const ZONES := [
@@ -495,6 +496,8 @@ func _build_racks() -> void:
 	root.name = "Racks"
 	add_child(root)
 	var i := 0
+	var bollards: Array[Transform3D] = []
+	var bollard_boxes: Array = []
 	for row in RACK_ROWS:
 		var rack := RackBuilder.build(RACK_BAYS, row["id"], "warehouse", 17 + i)
 		# 랙 로컬 X(길이) → 월드 Z, 로컬 +Z(앞면) → 월드 ±X
@@ -503,9 +506,11 @@ func _build_racks() -> void:
 		root.add_child(rack)
 		# 통로 쪽 끝(남쪽) 보호 볼라드
 		var end_z := RACK_Z_CENTER + float(rack.get_meta("length")) * 0.5 + 0.45
-		PropBuilder.place_glb(root, REUSE + "W07-protective-bollard.glb", "Bollard_%s" % row["id"], PropBuilder.yaw_xf(Vector3(row["x"], 0, end_z), 0.0), 0.0, 0, Vector3(0.5, 0.9, 0.2), PropBuilder.color("lane_yellow"))
-		PropBuilder.static_boxes(root, "BollardCollision_%s" % row["id"], Contracts.LAYER_WORLD, [[Vector3(row["x"], 0.45, end_z), Vector3(0.56, 0.9, 0.2)]])
+		bollards.append(PropBuilder.yaw_xf(Vector3(row["x"], 0, end_z), 0.0))
+		bollard_boxes.append([Vector3(row["x"], 0.45, end_z), Vector3(0.56, 0.9, 0.2)])
 		i += 1
+	_multimesh_glb(root, REUSE + "W07-protective-bollard.glb", "Bollards", bollards)
+	PropBuilder.static_boxes(root, "BollardCollision", Contracts.LAYER_WORLD, bollard_boxes)
 
 
 func _build_truck() -> void:
@@ -582,7 +587,10 @@ func _build_fence() -> void:
 		var size := Vector3(absf(b.x - a.x) + 0.1, 2.0, absf(b.z - a.z) + 0.1)
 		boxes.append([mid + Vector3(0, 1.0, 0), size])
 	if build_scenery:
-		_multimesh_glb(root, REUSE + "A033-chain-link-fence-kit.glb", "Panels", xfs)
+		var panels := _multimesh_glb(root, REUSE + "A033-chain-link-fence-kit.glb", "Panels", xfs)
+		var wire := panels.get_node_or_null("Wire") as MultiMeshInstance3D
+		if wire:
+			wire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	PropBuilder.static_boxes(root, "Collision", Contracts.LAYER_WORLD, boxes)
 	# 정문(폭 7 m, 개방)
 	if build_scenery:
@@ -830,7 +838,9 @@ func _build_scenery() -> void:
 	for x in [12.0, 18.0, 24.0, 42.0, 48.0]:
 		var zc := lerpf(28.0, 30.0, (x - 6.0) / 48.0)
 		posts.append(PropBuilder.yaw_xf(Vector3(x, 0, zc - WALK_WIDTH * 0.5 - 0.3), 0.0))
-	_multimesh_glb(root, REUSE + "A069-slim-delineator-post.glb", "Delineators", posts)
+	var delineators := _multimesh_glb(root, REUSE + "A069-slim-delineator-post.glb", "Delineators", posts)
+	for mesh: MultiMeshInstance3D in delineators.get_children():
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# 나무(배경 띠)
 	var trees_round: Array[Transform3D] = []
 	var trees_pine: Array[Transform3D] = []
@@ -850,31 +860,73 @@ func _build_scenery() -> void:
 		var x := 2.0 + i * 7.0 + rng.randf_range(-1.0, 1.0)
 		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.1)), Vector3(x, 0, SITE_SIZE.y + 4.0 + rng.randf_range(0, 6)))
 		(trees_round if i % 3 else trees_pine).append(xf)
-	_far(_multimesh_glb(root, REUSE + "nr01-tree-round.glb", "TreesRound", trees_round))
-	_far(_multimesh_glb(root, REUSE + "nr01-pine-korean.glb", "TreesPine", trees_pine))
+	_build_trees(root, "nr01-tree-round.glb", "TreesRound", trees_round, false)
+	_build_trees(root, "nr01-pine-korean.glb", "TreesPine", trees_pine, true)
 	# 원경 저층 건물·언덕(박스/저폴리)
-	var kit := PropBuilder.kit()
 	var far_buildings := [[Vector3(10, 0, -16), Vector3(12, 5, 6)], [Vector3(40, 0, -18), Vector3(16, 7, 7)], [Vector3(84, 0, 20), Vector3(6, 6, 14)], [Vector3(-34, ROAD_Y, 8), Vector3(7, 4, 10)]]
 	for fb in far_buildings:
+		var kit := PropBuilder.kit()
 		var p: Vector3 = fb[0]
 		var sz: Vector3 = fb[1]
 		kit.box(p + Vector3(0, sz.y * 0.5, 0), sz, PropBuilder.color("cream_dark"))
 		kit.box(p + Vector3(0, sz.y + 0.15, 0), Vector3(sz.x + 0.3, 0.3, sz.z + 0.3), PropBuilder.color("roof_dark"))
-	_far(kit.to_instance(root, "FarBuildings"))
-	var hills := PropBuilder.kit()
+		_far(kit.to_instance(root, "FarBuilding", false))
 	var hrng := RandomNumberGenerator.new()
 	hrng.seed = 99
 	for i in range(7):
 		var c := Vector3(-30.0 + i * 22.0, -0.5, -50.0 - hrng.randf_range(0, 15))
-		_hill(hills, c, hrng.randf_range(18, 28), hrng.randf_range(7, 14), PropBuilder.color("grass").darkened(0.15 + hrng.randf() * 0.1))
+		_hill(root, c, hrng.randf_range(18, 28), hrng.randf_range(7, 14), PropBuilder.color("grass").darkened(0.15 + hrng.randf() * 0.1))
 	for i in range(4):
 		var c := Vector3(110.0 + hrng.randf_range(0, 10), -0.5, -10.0 + i * 22.0)
-		_hill(hills, c, hrng.randf_range(16, 24), hrng.randf_range(6, 11), PropBuilder.color("grass").darkened(0.18))
-	hills.to_instance(root, "Hills", false)
+		_hill(root, c, hrng.randf_range(16, 24), hrng.randf_range(6, 11), PropBuilder.color("grass").darkened(0.18))
+
+
+## 나무는 구역 단위로 컬링하고, 그림자는 잎과 가지 대신 저폴리 수관으로 계산한다.
+func _build_trees(parent: Node3D, asset: String, group_name: String, trees: Array[Transform3D], pine: bool) -> void:
+	var groups := Node3D.new()
+	groups.name = group_name
+	parent.add_child(groups)
+	var cells := {}
+	for xf in trees:
+		var cell := Vector2i(floori(xf.origin.x / SCENERY_CELL), floori(xf.origin.z / SCENERY_CELL))
+		if not cells.has(cell):
+			var transforms: Array[Transform3D] = []
+			cells[cell] = transforms
+		cells[cell].append(xf)
+	var crown := SphereMesh.new()
+	crown.radius = 1.0
+	crown.height = 2.0
+	crown.radial_segments = 6
+	crown.rings = 3
+	for cell: Vector2i in cells:
+		var transforms: Array[Transform3D] = cells[cell]
+		var batch := _multimesh_glb(groups, REUSE + asset, "Cell_%d_%d" % [cell.x, cell.y], transforms)
+		for mesh: MultiMeshInstance3D in batch.get_children():
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var shadows := MultiMesh.new()
+		shadows.transform_format = MultiMesh.TRANSFORM_3D
+		shadows.mesh = crown
+		var shapes := [Transform3D(Basis.from_scale(Vector3(2.0, 2.0, 2.0)), Vector3(0, 3.0, 0))]
+		if pine:
+			shapes = [
+				Transform3D(Basis.from_scale(Vector3(2.0, 0.9, 1.75)), Vector3(-1.15, 3.9, 0.25)),
+				Transform3D(Basis.from_scale(Vector3(2.2, 0.9, 1.8)), Vector3(1.1, 4.8, -0.4)),
+			]
+		shadows.instance_count = transforms.size() * shapes.size()
+		for i in range(transforms.size()):
+			for j in range(shapes.size()):
+				shadows.set_instance_transform(i * shapes.size() + j, transforms[i] * shapes[j])
+		var proxy := MultiMeshInstance3D.new()
+		proxy.name = "CrownShadows"
+		proxy.multimesh = shadows
+		proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		batch.add_child(proxy)
+		_far(batch)
 
 
 ## 6각 저폴리 언덕.
-func _hill(kit, c: Vector3, r: float, h: float, col: Color) -> void:
+func _hill(parent: Node3D, c: Vector3, r: float, h: float, col: Color) -> void:
+	var kit := PropBuilder.kit()
 	var seg := 7
 	var top := c + Vector3(0, h, 0)
 	for i in range(seg):
@@ -886,15 +938,16 @@ func _hill(kit, c: Vector3, r: float, h: float, col: Color) -> void:
 		var m1 := c + Vector3(cos(a1) * r * 0.55, h * 0.6, sin(a1) * r * 0.55)
 		kit.quad_up(p0, p1, m1, m0, col)
 		kit.quad_up(m0, m1, top, top, col.lightened(0.05))
+	_far(kit.to_instance(parent, "Hill", false))
 
 
 func _far(n: Node) -> void:
 	if n == null:
 		return
 	if n is GeometryInstance3D:
-		(n as GeometryInstance3D).visibility_range_end = VISIBILITY_FAR + 60.0
+		(n as GeometryInstance3D).visibility_range_end = VISIBILITY_FAR
 	for c in n.find_children("*", "GeometryInstance3D", true, false):
-		(c as GeometryInstance3D).visibility_range_end = VISIBILITY_FAR + 60.0
+		(c as GeometryInstance3D).visibility_range_end = VISIBILITY_FAR
 
 
 ## 반복 소품을 GLB 메시별 MultiMeshInstance3D로 그린다(충돌 없음). 반환: 묶음 Node3D.

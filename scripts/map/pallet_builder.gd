@@ -16,6 +16,7 @@ const POCKET_CENTER_X := 0.30  # 포켓 중심 ±0.30 → 간격 0.60
 const CENTER_COL_W := 0.30
 const OUTER_COL_W := 0.10
 const FRICTION := 0.8
+const COLLISION_MARGIN := 0.001  # 5 cm 상판과 좁은 블록 열의 평평한 적층 접촉면을 보존한다.
 
 ## cargo_type → {size(X × 높이 × Z), mass_kg, color}
 const CARGO_TYPES := {
@@ -56,6 +57,7 @@ static func build(cargo_type: String, cargo_id: String) -> RigidBody3D:
 		cs.name = "CargoShape"
 		var bs := BoxShape3D.new()
 		bs.size = cargo_size
+		bs.margin = COLLISION_MARGIN
 		cs.shape = bs
 		cs.position = cargo_center
 		body.add_child(cs)
@@ -72,6 +74,7 @@ static func build(cargo_type: String, cargo_id: String) -> RigidBody3D:
 	body.set_meta("cargo_type", cargo_type)
 	body.set_meta("mass_kg", body.mass)
 	body.set_meta("com_offset", com)
+	body.set_meta("pocket_top", POCKET_H)
 	body.set_meta("top_height", PALLET_SIZE.y + cargo_size.y)
 	body.add_to_group(Contracts.GROUP_CARGO)
 	return body
@@ -109,6 +112,7 @@ static func _pallet_shapes(body: RigidBody3D) -> void:
 	deck.name = "DeckShape"
 	var db := BoxShape3D.new()
 	db.size = Vector3(PALLET_SIZE.x, deck_t, PALLET_SIZE.z)
+	db.margin = COLLISION_MARGIN
 	deck.shape = db
 	deck.position = Vector3(0, PALLET_SIZE.y - deck_t * 0.5, 0)
 	body.add_child(deck)
@@ -118,7 +122,8 @@ static func _pallet_shapes(body: RigidBody3D) -> void:
 		var cs := CollisionShape3D.new()
 		cs.name = "ColumnShape%d" % i
 		var bs := BoxShape3D.new()
-		bs.size = Vector3(col[1], col_h, PALLET_SIZE.z)
+		bs.size = Vector3(col[1], col_h, PALLET_SIZE.z - 0.02)
+		bs.margin = COLLISION_MARGIN
 		cs.shape = bs
 		cs.position = Vector3(col[0], col_h * 0.5, 0)
 		body.add_child(cs)

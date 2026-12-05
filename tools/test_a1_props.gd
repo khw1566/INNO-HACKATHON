@@ -54,7 +54,7 @@ func _initial_cargo_test() -> void:
 			_fail("초기 화물 %s 이동 %.3f m" % [body.get_meta("cargo_id"), d])
 		if body.global_transform.basis.y.dot(Vector3.UP) < 0.995:
 			_fail("초기 화물 %s 기울어짐" % body.get_meta("cargo_id"))
-		for k in ["cargo_id", "mass_kg", "com_offset"]:
+		for k in ["cargo_id", "mass_kg", "com_offset", "pocket_top"]:
 			if not body.has_meta(k):
 				_fail("화물 메타 %s 없음" % k)
 		if body.get_node_or_null("PocketSensor") == null:
@@ -65,15 +65,17 @@ func _initial_cargo_test() -> void:
 func _stack_and_truck_test() -> void:
 	_map.spawn_cargo("empty", 0)
 	var cargo_root := _map.get_node("Cargo")
-	# 야드 바닥: 드럼 팔레트 위에 빈 팔레트, 그 위에 박스 팔레트
+	# 드럼 → 빈 팔레트 → 박스 순으로 놓고, 다음 팔레트를 올리기 전에 각 층을 정착시킨다.
 	var base := PalletBuilder.build("drums", "s1")
 	base.position = Vector3(30, 0.005, 24)
 	cargo_root.add_child(base)
+	await _steps(90)
 	var mid := PalletBuilder.build("empty", "s2")
-	mid.position = Vector3(30, float(base.get_meta("top_height")) + 0.002, 24)
+	mid.position = base.position + Vector3.UP * (float(base.get_meta("top_height")) + 0.002)
 	cargo_root.add_child(mid)
+	await _steps(90)
 	var top := PalletBuilder.build("boxes", "s3")
-	top.position = Vector3(30, mid.position.y + float(mid.get_meta("top_height")) + 0.002, 24)
+	top.position = mid.position + Vector3.UP * (float(mid.get_meta("top_height")) + 0.002)
 	cargo_root.add_child(top)
 	# 트럭 적재함 8슬롯 전부
 	var truck_bodies: Array = []
@@ -93,7 +95,7 @@ func _stack_and_truck_test() -> void:
 	for b in [base, mid, top] + truck_bodies:
 		var body := b as RigidBody3D
 		var d := body.global_position.distance_to(start[b])
-		# 적층물은 박스-박스 접촉 침투(Jolt 기본 penetration_slop 0.02 m)를 층마다 허용
+		# 적층물은 추가 접촉면의 침투로 생기는 정착 오차 3 cm를 허용한다.
 		var tol := SETTLE_TOL + (0.03 if body in [mid, top] else 0.0)
 		if d > tol:
 			_fail("%s 이동 %.3f m" % [body.name, d])

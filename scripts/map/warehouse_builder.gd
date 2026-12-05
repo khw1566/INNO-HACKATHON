@@ -70,6 +70,10 @@ static func build(parent: Node3D, rect: Rect2, shutters_x: Array, side_door_z: f
 	kit.box(Vector3((x0 + x1) * 0.5, 0.4, z0 - 0.05), Vector3(x1 - x0, 0.8, 0.04), PropBuilder.color("roof_dark"))
 
 	# 박공 지붕(용마루 X 방향)
+	var roof_kit := PropBuilder.kit()
+	var shadow_kit := PropBuilder.kit()
+	for box in boxes:
+		shadow_kit.box(box[0], box[1], Color.WHITE)
 	var mid_z := (z0 + z1) * 0.5
 	var ridge_h := 1.2
 	var half_d := (z1 - z0) * 0.5 + 0.4
@@ -78,13 +82,17 @@ static func build(parent: Node3D, rect: Rect2, shutters_x: Array, side_door_z: f
 	for side in [-1, 1]:
 		var basis := Basis(Vector3.RIGHT, slope * side)
 		var center := Vector3((x0 + x1) * 0.5, HEIGHT + ridge_h * 0.5, mid_z + side * half_d * 0.5)
-		kit.box(Vector3.ZERO, Vector3(x1 - x0 + 0.8, 0.15, panel_len), roof_col, Transform3D(basis, center))
+		var size := Vector3(x1 - x0 + 0.8, 0.15, panel_len)
+		var xf := Transform3D(basis, center)
+		roof_kit.box(Vector3.ZERO, size, roof_col, xf)
+		shadow_kit.box(Vector3.ZERO, size, Color.WHITE, xf)
 	# 박공 벽(삼각형 부분은 박스 계단으로 근사)
 	for gx in [x0 + t * 0.5, x1 - t * 0.5]:
 		for i in range(4):
 			var hgt := ridge_h * (1.0 - float(i) / 4.0)
 			var w := (z1 - z0) * (1.0 - float(i) / 4.0)
 			kit.box(Vector3(gx, HEIGHT + hgt * 0.5, mid_z), Vector3(t, hgt, w), wall_col)
+		shadow_kit.box(Vector3(gx, HEIGHT + ridge_h * 0.25, mid_z), Vector3(t, ridge_h * 0.5, z1 - z0), Color.WHITE)
 	boxes.append([Vector3((x0 + x1) * 0.5, HEIGHT + 0.1, mid_z), Vector3(x1 - x0, 0.2, z1 - z0)])
 
 	# 셔터: 말아 올린 드럼 하우징 + 양쪽 가이드 레일
@@ -98,8 +106,11 @@ static func build(parent: Node3D, rect: Rect2, shutters_x: Array, side_door_z: f
 	# 측문 문틀
 	kit.box(Vector3(x0 - 0.05, SIDE_DOOR_H + 0.05, side_door_z), Vector3(0.12, 0.1, SIDE_DOOR_W + 0.2), PropBuilder.color("dark"))
 
-	var mi := kit.to_instance(root, "Shell")
+	var mi := kit.to_instance(root, "Shell", false)
 	mi.set_meta("kind", "warehouse")
+	roof_kit.to_instance(root, "Roof", false)
+	var shadow := shadow_kit.to_instance(root, "ShadowProxy")
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	PropBuilder.static_boxes(root, "Collision", Contracts.LAYER_BUILDING, boxes)
 
 	# 내부 바닥 표시: 셔터 안쪽 정지선, 통로 노란 라인

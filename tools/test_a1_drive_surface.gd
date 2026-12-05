@@ -2,7 +2,7 @@ extends SceneTree
 ## A1 주행면·통로 폭 검사(계획서 A1 6.2).
 ## 1) 1.57 × 0.8 × 2.48 m, 2500 kg 박스를 도로에서 동쪽으로 밀어 진입로를 거쳐 10초 안에 부지(X > 0, Y ≈ 0)에 도달하는지.
 ##    시작점은 진입로 중심선(Z = 23)이다(계획서의 Z = 26은 박스 폭 때문에 정문 기둥(Z 26.65)과 겹친다).
-## 2) 정문·창고 셔터 2곳·랙 통로 중앙선을 따라 좌우 1.75 m 안에 정적 장애물이 없는지 레이캐스트.
+## 2) 정문·창고 통로 3.5 m와 야드 주 동선 6 m에 정적 장애물이 없는지 레이캐스트.
 ## 실행: godot --headless --path game --fixed-fps 60 --script res://tools/test_a1_drive_surface.gd
 
 const MAP := "res://scenes/factory_map.tscn"
@@ -84,16 +84,18 @@ func _drive_test() -> void:
 
 func _clearance_tests(map: Node3D) -> void:
 	var space := map.get_world_3d().direct_space_state
-	# [이름, 시작, 끝, 진행축 좌우 방향]
+	# [이름, 시작, 끝, 진행축 좌우 방향, 최소 반폭]
 	var routes := [
-		["gate", Vector3(-12, 0, 23), Vector3(6, 0, 23), Vector3(0, 0, 1)],
-		["shutter_west_aisle", Vector3(22, 0, 16), Vector3(22, 0, 1.5), Vector3(1, 0, 0)],
-		["shutter_east_aisle", Vector3(40, 0, 16), Vector3(40, 0, 1.5), Vector3(1, 0, 0)],
+		["gate", Vector3(-12, 0, 23), Vector3(6, 0, 23), Vector3.BACK, HALF_CLEAR],
+		["shutter_west_aisle", Vector3(22, 0, 16), Vector3(22, 0, 1.5), Vector3.RIGHT, HALF_CLEAR],
+		["shutter_east_aisle", Vector3(40, 0, 16), Vector3(40, 0, 1.5), Vector3.RIGHT, HALF_CLEAR],
+		["yard_main", Vector3(7, 0, 20), Vector3(50, 0, 20), Vector3.BACK, 3.0],
 	]
 	for r in routes:
 		var a: Vector3 = r[1]
 		var b: Vector3 = r[2]
 		var side: Vector3 = r[3]
+		var half_width: float = r[4]
 		var n := int(a.distance_to(b) / 0.5)
 		var worst := INF
 		for i in range(n + 1):
@@ -102,13 +104,13 @@ func _clearance_tests(map: Node3D) -> void:
 			for h in [0.3, 1.0, 2.0]:
 				var o := Vector3(p.x, gy + h, p.z)
 				for s in [-1.0, 1.0]:
-					var q := PhysicsRayQueryParameters3D.create(o, o + side * s * HALF_CLEAR, RAY_MASK)
+					var q := PhysicsRayQueryParameters3D.create(o, o + side * s * half_width, RAY_MASK)
 					var hit := space.intersect_ray(q)
 					if not hit.is_empty():
 						var d := o.distance_to(hit["position"])
 						worst = minf(worst, d)
 						_fail("%s: (%.1f, %.1f, %.1f)에서 %s쪽 %.2f m에 장애물 %s" % [r[0], o.x, o.y, o.z, "+" if s > 0 else "-", d, hit["collider"].name])
-		print("clearance %s: %s" % [r[0], "OK" if worst == INF else "min %.2f m" % worst])
+		print("clearance %s: %s" % [r[0], "%.1f m OK" % (half_width * 2.0) if worst == INF else "min %.2f m" % worst])
 
 
 ## 진입로 실제 충돌면 높이를 레이로 재서 최대 경사(≤ 10%)와 계단(≤ 2 cm)을 확인.
