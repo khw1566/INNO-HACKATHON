@@ -18,6 +18,13 @@ const PARK_LIFT := 0.015
 const PARK_CAMERA_YAW := PI + PI * 0.23
 const NPC_X := 22.0
 const CONTROL_HINT_SECONDS := 5.0
+const KEY_RED := Color("#ff4438")
+const KEY_SLOT_SECONDS := 0.55
+const KEY_DOWN_FRACTION := 0.42
+const FIRST_PERSON_BLEND := 1.6
+const INSPECTION_BLEND := 0.8
+## 안내문 속 키 이름: 단독 대문자·1~4·Space·Backspace 뒤에 조사(로/를/으로), 괄호, 공백이 올 때만. "4 km/h"는 제외한다.
+const KEY_PATTERN := "(?<![A-Za-z0-9가-힣/.%])(Backspace|Space|[A-Z]|[1-4])(?=로|를|으로|\\)|\\s|$)(?!\\s*km)"
 const INTERLOCK_HINTS := {
 	"not_seated": "운전석에 앉아야 움직일 수 있습니다. 점검을 마치고 착석하세요.",
 	"no_engine": "시동이 꺼져 있습니다. 중립(2)과 주차 브레이크를 확인하세요. 전원이 꺼져 있으면 I로 켠 뒤 K로 시동하세요.",
@@ -81,10 +88,19 @@ var parking_bay: Node3D
 var unload_markings: Node3D
 var inspection_view := Marker3D.new()
 var header: Label
-var prompt: Label
+var prompt: RichTextLabel
+var prompt_raw := ""
+var key_row: HBoxContainer
+var key_caps: Array[PanelContainer] = []
+var key_row_text := ""
+var key_anim_time := 0.0
+var key_rest_style: StyleBoxFlat
+var key_down_style: StyleBoxFlat
+var key_regex := RegEx.create_from_string(KEY_PATTERN)
 var action_button: Button
 var blocker_popup: PanelContainer
-var blocker_details: Label
+var blocker_details: RichTextLabel
+var blocker_shown := ""
 var blocker_message := ""
 var control_hint := ""
 var control_hint_left := 0.0
@@ -136,10 +152,9 @@ func _make_tutorial_overlay() -> void:
 	panel.add_child(stack)
 	header = Kit.label("", 26, Kit.GOLD, true)
 	stack.add_child(header)
-	prompt = Kit.label("", 19, Kit.INK)
-	prompt.custom_minimum_size.x = 565
-	prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt = _rich_label(19, 565)
 	stack.add_child(prompt)
+	_make_key_row(stack)
 	action_button = Style.menu_action("")
 	action_button.focus_mode = Control.FOCUS_NONE
 	action_button.pressed.connect(_action)
@@ -157,6 +172,102 @@ func _make_tutorial_overlay() -> void:
 		button.pressed.connect(item[1])
 		controls.add_child(button)
 	_make_blocker_popup(layer)
+
+
+## 키 이름을 굵은 빨간 글씨로 칠할 수 있는 안내 라벨.
+func _rich_label(size_px: int, width: float) -> RichTextLabel:
+	var rich := RichTextLabel.new()
+	rich.bbcode_enabled = true
+	rich.fit_content = true
+	rich.scroll_active = false
+	rich.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rich.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rich.custom_minimum_size.x = width
+	rich.add_theme_font_override("normal_font", Kit.ui_font(false))
+	rich.add_theme_font_override("bold_font", Kit.ui_font(true))
+	rich.add_theme_font_size_override("normal_font_size", size_px)
+	rich.add_theme_font_size_override("bold_font_size", size_px + 1)
+	rich.add_theme_color_override("default_color", Kit.INK)
+	return rich
+
+
+func _highlight_keys(text: String) -> String:
+	var escaped := text.replace("[", "[lb]")
+	var tag := "[b][color=#%s]$1[/color][/b]" % KEY_RED.to_html(false)
+	return key_regex.sub(escaped, tag, true)
+
+
+func _keys_in(text: String) -> PackedStringArray:
+	var keys := PackedStringArray()
+	for found in key_regex.search_all(text):
+		var key := found.get_string(1)
+		if not keys.has(key):
+			keys.append(key)
+	return keys
+
+
+## 눌러야 할 키를 키캡으로 보여 주고, 순서대로 한 번씩 눌리는 모습을 반복한다.
+func _make_key_row(stack: VBoxContainer) -> void:
+	key_rest_style = _keycap_style(Color("#2a2f33"), Color("#0e1113"), 5, 3, 7)
+	key_down_style = _keycap_style(Color("#5a1d19"), KEY_RED, 2, 7, 3)
+	key_down_style.set_border_width_all(2)
+	key_row = HBoxContainer.new()
+	key_row.add_theme_constant_override("separation", 8)
+	key_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(key_row)
+	key_row.hide()
+
+
+func _keycap_style(face: Color, edge: Color, bottom: int, pad_top: int, pad_bottom: int) -> StyleBoxFlat:
+	var style := Kit.key_box(face, edge, 6)
+	style.border_width_bottom = bottom
+	style.content_margin_left = 11
+	style.content_margin_right = 11
+	style.content_margin_top = pad_top
+	style.content_margin_bottom = pad_bottom
+	return style
+
+
+func _set_key_row(keys: PackedStringArray) -> void:
+	var joined := " ".join(keys)
+	if joined == key_row_text:
+		return
+	key_row_text = joined
+	key_anim_time = 0.0
+	for child in key_row.get_children():
+		key_row.remove_child(child)
+		child.queue_free()
+	key_caps.clear()
+	if keys.is_empty():
+		key_row.hide()
+		return
+	var caption := Kit.label("입력", 15, Kit.SUB, true)
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	key_row.add_child(caption)
+	for key in keys:
+		var cap := PanelContainer.new()
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cap.custom_minimum_size.x = 40
+		cap.add_theme_stylebox_override("panel", key_rest_style)
+		var glyph := Kit.label(key, 18, KEY_RED, true)
+		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap.add_child(glyph)
+		key_row.add_child(cap)
+		key_caps.append(cap)
+	key_row.show()
+
+
+func _process(dt: float) -> void:
+	if key_caps.is_empty():
+		return
+	key_anim_time += dt
+	var active := int(key_anim_time / KEY_SLOT_SECONDS) % key_caps.size()
+	var down := fmod(key_anim_time, KEY_SLOT_SECONDS) / KEY_SLOT_SECONDS < KEY_DOWN_FRACTION
+	for i in key_caps.size():
+		var style := key_down_style if i == active and down else key_rest_style
+		if key_caps[i].get_theme_stylebox("panel") != style:
+			key_caps[i].add_theme_stylebox_override("panel", style)
+
 
 func _make_blocker_popup(layer: CanvasLayer) -> void:
 	blocker_popup = Kit.message(Kit.WARN, 16, 12)
@@ -184,8 +295,7 @@ func _make_blocker_popup(layer: CanvasLayer) -> void:
 	dismiss.focus_mode = Control.FOCUS_NONE
 	dismiss.pressed.connect(_dismiss_blocker)
 	row.add_child(dismiss)
-	blocker_details = Kit.label("", 18, Kit.INK)
-	blocker_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	blocker_details = _rich_label(18, 398)
 	content.add_child(blocker_details)
 	blocker_popup.hide()
 
@@ -209,15 +319,16 @@ func _on_interlock_blocked(event: Dictionary) -> void:
 
 
 func _dismiss_blocker() -> void:
-	dismissed_message = blocker_details.text
+	dismissed_message = blocker_shown
 	blocker_popup.hide()
 
 
 func _refresh_blocker() -> void:
 	var message := blocker_message if not blocker_message.is_empty() else control_hint
-	if message != blocker_details.text:
+	if message != blocker_shown:
 		dismissed_message = ""
-		blocker_details.text = message
+		blocker_shown = message
+		blocker_details.text = _highlight_keys(message)
 	blocker_popup.visible = not message.is_empty() and message != dismissed_message
 
 
@@ -345,13 +456,17 @@ func _mark(caption: String, position: Vector3) -> void:
 	goal.show()
 
 
+## 점검 시점 사이를 부드럽게 옮기고, 점검을 마치고 착석하면 운전석 1인칭으로 들어간다.
 func _show_inspection() -> void:
 	if inspection >= INSPECTION_VIEWS.size():
-		$CameraRig.set_mode("follow")
+		$CameraRig.blend_to_mode("first_person", FIRST_PERSON_BLEND)
 	else:
 		var view: Array = INSPECTION_VIEWS[inspection]
 		inspection_view.look_at_from_position(truck.to_global(view[0]), truck.to_global(view[1]), Vector3.UP)
-		$CameraRig.set_mode("fixed", inspection_view)
+		if inspection == 0:
+			$CameraRig.set_mode("fixed", inspection_view)
+		else:
+			$CameraRig.blend_to_mode("fixed", INSPECTION_BLEND, inspection_view)
 
 
 func _filter_input(input: Contracts.InputState) -> void:
@@ -727,8 +842,10 @@ func _refresh_prompt() -> void:
 		if step != Step.TIP or retry or st.lift >= 0.48:
 			message += "\n출발할 때 1로 전진을 선택하고 Space로 주차 브레이크를 해제하세요." if not unloaded \
 				else "\n후진을 선택한 상태에서 Space로 주차 브레이크를 해제하세요."
-	if prompt.text != message:
-		prompt.text = message
+	if prompt_raw != message:
+		prompt_raw = message
+		prompt.text = _highlight_keys(message)
+		_set_key_row(_keys_in(message))
 	_refresh_blocker()
 	action_button.visible = not button.is_empty()
 	if action_button.text != button:

@@ -30,6 +30,10 @@ var _rollover_preview := false
 var _default_fov: float
 var _cab_fov: float
 var _probe := SphereShape3D.new()
+var _blend_from := Transform3D.IDENTITY
+var _blend_from_fov := 0.0
+var _blend_left := 0.0
+var _blend_total := 0.0
 
 @onready var camera: Camera3D = $Camera3D
 
@@ -53,6 +57,7 @@ func setup(main: Node, watch_difficulty := true) -> void:
 
 func set_mode(value: String, arg: Node3D = null) -> void:
 	var previous := mode
+	_blend_left = 0.0
 	match value:
 		"first_person":
 			_target = arg if arg else _vehicle
@@ -75,6 +80,20 @@ func set_mode(value: String, arg: Node3D = null) -> void:
 	mode = value
 	camera.fov = _cab_fov if mode == "first_person" else _default_fov
 	_publish_view()
+	_update_view(0.0)
+
+
+## 현재 화면에서 새 시점으로 seconds 동안 부드럽게 옮겨 간다. 이동 중에도 목표 시점은 차량을 따라간다.
+func blend_to_mode(value: String, seconds := 1.2, arg: Node3D = null) -> void:
+	var from := camera.global_transform
+	var from_fov := camera.fov
+	set_mode(value, arg)
+	if seconds <= 0.0 or mode == "free":
+		return
+	_blend_from = from
+	_blend_from_fov = from_fov
+	_blend_total = seconds
+	_blend_left = seconds
 	_update_view(0.0)
 
 
@@ -206,6 +225,15 @@ func _update_view(dt: float) -> void:
 			camera.global_transform = Transform3D(Basis.looking_at(-offset), _follow_pivot() + offset * length)
 		"fixed":
 			camera.global_transform = _target.global_transform
+	if _blend_left > 0.0:
+		_blend_left = maxf(0.0, _blend_left - dt)
+		var w := smoothstep(0.0, 1.0, 1.0 - _blend_left / _blend_total)
+		var goal := camera.global_transform
+		camera.global_transform = Transform3D(
+			_blend_from.basis.orthonormalized().slerp(goal.basis.orthonormalized(), w),
+			_blend_from.origin.lerp(goal.origin, w))
+		var goal_fov := _cab_fov if mode == "first_person" else _default_fov
+		camera.fov = lerpf(_blend_from_fov, goal_fov, w)
 
 
 func _follow_pivot() -> Vector3:
