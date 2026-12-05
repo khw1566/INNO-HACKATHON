@@ -5,6 +5,7 @@ const MARKERS := preload("res://scripts/vehicle/vehicle_markers.gd")
 const CabSettings := preload("res://scripts/ui/cab_view_settings.gd")
 const LOOK_SPEED := 0.004
 const FOLLOW_HEIGHT := 1.35
+const ROLLOVER_FOLLOW_HEIGHT := 1.0
 const DEFAULT_DISTANCE := 6.0
 const DEFAULT_PITCH := 0.30
 const FREE_SPEED := 8.0
@@ -22,6 +23,10 @@ var _free_look := Vector2.ZERO
 var _distance := DEFAULT_DISTANCE
 var _arm_length := -1.0
 var _follow_reference_yaw := NAN
+var _pre_rollover_mode := ""
+var _pre_rollover_orbit := Vector2.ZERO
+var _pre_rollover_yaw := NAN
+var _rollover_preview := false
 var _default_fov: float
 var _cab_fov: float
 var _probe := SphereShape3D.new()
@@ -77,9 +82,30 @@ func _apply_difficulty(_name: String) -> void:
 	set_mode(str(GameConfig.get_param("camera", "first_person")))
 
 
-func show_rollover(side: float) -> void:
-	_orbit = Vector2(deg_to_rad(65.0) * (-1.0 if side < 0.0 else 1.0), DEFAULT_PITCH)
+func show_rollover(side: float, demonstration := false) -> void:
+	_pre_rollover_mode = mode
+	_pre_rollover_orbit = _orbit
+	_pre_rollover_yaw = _follow_reference_yaw
+	_rollover_preview = demonstration
+	var side_sign := -1.0 if side < 0.0 else 1.0
+	if demonstration:
+		var forward := _vehicle.global_basis.z
+		_follow_reference_yaw = atan2(forward.x, forward.z)
+		_orbit = Vector2(deg_to_rad(72.0) * side_sign, 0.58)
+	else:
+		_orbit = Vector2(deg_to_rad(65.0) * side_sign, DEFAULT_PITCH)
 	set_mode("follow")
+
+
+func restore_rollover_view() -> void:
+	if _pre_rollover_mode.is_empty():
+		return
+	_rollover_preview = false
+	_orbit = _pre_rollover_orbit
+	_follow_reference_yaw = _pre_rollover_yaw
+	# 점검용 고정 시점은 튜토리얼이 구간을 다시 배치할 때 직접 복원한다.
+	set_mode("follow" if _pre_rollover_mode == "fixed" else _pre_rollover_mode)
+	_pre_rollover_mode = ""
 
 
 func set_follow_reference(yaw: float) -> void:
@@ -95,6 +121,8 @@ func refresh_target() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _rollover_preview:
+		return
 	if event.is_action_pressed("camera_toggle") and is_instance_valid(_vehicle) and _target == _vehicle \
 			and bool(GameConfig.get_param("allow_camera_toggle", true)) and mode in ["follow", "first_person"]:
 		if _vehicle is ForkliftController and _vehicle.tipped:
@@ -147,11 +175,10 @@ func _publish_view() -> void:
 
 func _physics_process(dt: float) -> void:
 	if mode == "follow" and is_instance_valid(_target):
-		var pivot := _target.global_position + Vector3.UP * FOLLOW_HEIGHT
 		var offset := _follow_offset()
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = _probe
-		query.transform.origin = pivot
+		query.transform.origin = _follow_pivot()
 		query.motion = offset * _distance
 		query.collision_mask = Contracts.LAYER_WORLD | Contracts.LAYER_BUILDING
 		var safe := get_world_3d().direct_space_state.cast_motion(query)[0] * _distance
@@ -174,12 +201,16 @@ func _update_view(dt: float) -> void:
 			var basis := _target.global_basis.orthonormalized() * Basis.from_euler(Vector3(rest_pitch + _look.y, PI + _look.x, 0.0))
 			camera.global_transform = Transform3D(basis, origin)
 		"follow":
-			var pivot := _target.global_position + Vector3.UP * FOLLOW_HEIGHT
 			var offset := _follow_offset()
 			var length := _distance if _arm_length < 0.0 else maxf(0.01, _arm_length)
-			camera.global_transform = Transform3D(Basis.looking_at(-offset), pivot + offset * length)
+			camera.global_transform = Transform3D(Basis.looking_at(-offset), _follow_pivot() + offset * length)
 		"fixed":
 			camera.global_transform = _target.global_transform
+
+
+func _follow_pivot() -> Vector3:
+	var height := ROLLOVER_FOLLOW_HEIGHT if _rollover_preview else FOLLOW_HEIGHT
+	return _target.global_position + Vector3.UP * height
 
 
 func _follow_offset() -> Vector3:

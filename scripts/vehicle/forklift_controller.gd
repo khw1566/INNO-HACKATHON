@@ -26,6 +26,7 @@ signal state_updated(state)
 @export_range(0.0, 0.1) var visual_lift_min := 0.0
 ## 0이면 변속단의 기존 최고 속도를 사용한다.
 @export var speed_ceiling_kmh := 0.0
+@export var rollover_view_seconds := P.TIP_VIEW_SECONDS
 
 var state := Contracts.VehicleState.new()
 var last_input := Contracts.InputState.new()
@@ -67,6 +68,7 @@ var _tip_lock_timer := 0.0
 var _tip_view_timer := 0.0
 var _tip_axis_local := Vector3.ZERO
 var _tip_rolling := false
+var _tip_demonstration := false
 var _last_block_reason := ""
 var _collision_cooldown := {}  # instance_id -> 남은 초
 var _fork_impact_pending := false
@@ -309,6 +311,7 @@ func reset_to(xf: Transform3D) -> void:
 	_tip_view_timer = 0.0
 	_tip_axis_local = Vector3.ZERO
 	_tip_rolling = false
+	_tip_demonstration = false
 	_last_block_reason = ""
 	_fork_impact_pending = false
 	state = Contracts.VehicleState.new()
@@ -494,6 +497,7 @@ func _tip_over(edge: int, risk: float, trigger: String) -> void:
 	tip_warning = false
 	tip_model.tip_risk = risk
 	_tip_rolling = true
+	_tip_demonstration = trigger == "tutorial"
 	match edge:
 		0:
 			_tip_axis_local = Vector3.RIGHT
@@ -501,11 +505,12 @@ func _tip_over(edge: int, risk: float, trigger: String) -> void:
 			_tip_axis_local = Vector3.BACK  # -X(운전자 오른쪽)
 		2:
 			_tip_axis_local = Vector3.FORWARD  # +X(운전자 왼쪽)
-	apply_torque_impulse(global_basis * _tip_axis_local * P.TIP_ROLL_IMPULSE)
+	var impulse_scale := 0.25 if _tip_demonstration else 1.0
+	apply_torque_impulse(global_basis * _tip_axis_local * P.TIP_ROLL_IMPULSE * impulse_scale)
 	if is_instance_valid(camera_rig):
-		camera_rig.show_rollover(_tip_axis_local.z)
+		camera_rig.show_rollover(_tip_axis_local.z, _tip_demonstration)
 	var carried_mass := load_model.load_mass
-	if load_model.is_attached():
+	if not _tip_demonstration:
 		load_model.drop_fell("tip_over")
 	EventBus.emit_event(&"tip_over", {"tip_risk": risk, "cause": "forward" if edge == 0 else "lateral",
 		"trigger": trigger, "speed_kmh": _forward_speed() * 3.6, "load_mass": carried_mass,
@@ -515,19 +520,24 @@ func _tip_over(edge: int, risk: float, trigger: String) -> void:
 
 func _advance_rollover(dt: float) -> void:
 	_tip_lock_timer += dt
-	var on_side := global_basis.y.dot(Vector3.UP) <= cos(deg_to_rad(P.TIP_ROLL_RELEASE_DEG))
-	if on_side or _tip_lock_timer >= P.TIP_SETTLE_TIMEOUT:
+	var up_alignment := global_basis.y.dot(Vector3.UP)
+	var timed_out := _tip_lock_timer >= P.TIP_SETTLE_TIMEOUT
+	var on_side := up_alignment <= cos(deg_to_rad(P.TIP_ROLL_RELEASE_DEG))
+	if _tip_demonstration and (up_alignment <= cos(deg_to_rad(24.0)) or timed_out):
+		load_model.drop_fell("tip_over", true)
+	if on_side or timed_out:
 		_tip_rolling = false
-	elif global_basis.y.dot(Vector3.UP) > cos(deg_to_rad(P.TIP_WHEEL_RELEASE_DEG)):
+	elif up_alignment > cos(deg_to_rad(P.TIP_WHEEL_RELEASE_DEG)):
 		_tip_rolling = true  # 장애물 접촉 후 다시 일어서는 경우 회전을 이어 간다.
 	if _tip_rolling:
-		apply_torque(global_basis * _tip_axis_local * P.TIP_ROLL_TORQUE)
+		var torque_scale := lerpf(0.30, 1.0, smoothstep(0.0, 0.55, _tip_lock_timer)) if _tip_demonstration else 1.0
+		apply_torque(global_basis * _tip_axis_local * P.TIP_ROLL_TORQUE * torque_scale)
 	var settled := on_side and linear_velocity.length() < 0.35 and angular_velocity.length() < 0.35
-	if settled or _tip_lock_timer >= P.TIP_SETTLE_TIMEOUT:
+	if settled or timed_out:
 		_tip_view_timer += dt
 	else:
 		_tip_view_timer = 0.0
-	if _tip_view_timer >= P.TIP_VIEW_SECONDS:
+	if _tip_view_timer >= rollover_view_seconds:
 		tip_lock = true
 		tip_locked.emit()
 

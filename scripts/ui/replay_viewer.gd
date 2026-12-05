@@ -8,7 +8,10 @@ const Mock = preload("res://scripts/ui/mock_data.gd")
 const Timeline = preload("res://scripts/ui/review_timeline.gd")
 const Settings = preload("res://scripts/ui/lobby_settings.gd")
 const ReplayStage = preload("res://scripts/replay/replay_stage.gd")
+const Analysis = preload("res://scripts/replay/driving_analysis.gd")
+const VehicleMarkersScript = preload("res://scripts/vehicle/vehicle_markers.gd")
 const HZ := Contracts.PHYSICS_HZ
+const PLAYER_CAMERA := 4
 const ROLLOVER_LEAD_TICKS := 3 * HZ
 const ROLLOVER_TAIL_TICKS := 7 * HZ
 
@@ -21,6 +24,7 @@ const ROLLOVER_TAIL_TICKS := 7 * HZ
 var title: Label
 var status: Label
 var readings: Label
+var view_readout: Label
 var warning: Label
 var play_button: Button
 var time_label: Label
@@ -39,6 +43,8 @@ var proximity: MeshInstance3D
 var overhead := Marker3D.new()
 var _rollover_tick := -1
 var _rollover_camera_yaw := 0.0
+var _has_recorded_camera := false
+var _cab_eye: Node3D
 
 
 func _ready() -> void:
@@ -53,8 +59,8 @@ func _ready() -> void:
 	player.finished.connect(refresh_play_button)
 	var path: String = SceneFlow.last_replay_path
 	var report: Dictionary = SceneFlow.last_report
-	if not path.is_empty() and SceneFlow.replay_return == "lobby":
-		report = read_report(path)
+	if not path.is_empty() and SceneFlow.replay_return in ["lobby", "history"]:
+		report = ReplayIO.read_report(path)
 	if SceneFlow.sample_review:
 		available = player.load_data(Mock.replay(report))
 	else:
@@ -81,8 +87,19 @@ func _ready() -> void:
 	slider.max_value = maxi(1, player.duration_ticks)
 	build_markers(report)
 	_setup_rollover_view()
+	_has_recorded_camera = player.snapshots.any(func(sample: Dictionary) -> bool: return sample.has("view"))
+	_cab_eye = VehicleMarkersScript.find(vehicle.get_node_or_null("Visual"), "EyePoint")
+	var has_look := player.inputs.any(func(row: Dictionary) -> bool:
+		var look: Array = row["in"].get("look", [])
+		return look.size() >= 2 and (float(look[0]) != 0.0 or float(look[1]) != 0.0))
+	if _has_recorded_camera or has_look:
+		camera_choice.add_item("플레이어 시점" if _has_recorded_camera else "운전석 각도 재현")
 	player.seek(maxi(0, SceneFlow.replay_start_tick))
-	set_camera_mode(0)
+	var from_history := SceneFlow.replay_return == "history"
+	set_camera_mode(PLAYER_CAMERA if from_history and camera_choice.item_count > PLAYER_CAMERA else 0)
+	if from_history:
+		player.play()
+		refresh_play_button()
 
 
 func build_ui() -> void:
@@ -133,6 +150,9 @@ func build_ui() -> void:
 	gauges.add_child(Kit.label("기록된 장비 상태", 18, Kit.GOLD, true))
 	readings = Kit.label("속도   —\n포크 높이   —\n전도 위험   —", 18, Kit.INK)
 	gauges.add_child(readings)
+	view_readout = Kit.label("", 15, Kit.SUB)
+	gauges.add_child(view_readout)
+	view_readout.hide()
 	for label in ["조향", "가속", "브레이크", "승강 레버"]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 7)
@@ -241,6 +261,14 @@ func update_view(tick: int) -> void:
 	readings.text = "속도   %.1f km/h\n포크 높이   %.2f m\n전도 위험   %.0f%%" % [
 		absf(state.speed_kmh), maxf(0.0, state.fork_tip_height - state.transform.origin.y), state.tip_risk * 100.0]
 	var input := player.input_at(tick)
+	var recorded := player.recorded_view() if _has_recorded_camera else {}
+	view_readout.visible = not recorded.is_empty() or camera_mode == PLAYER_CAMERA or input.look != Vector2.ZERO
+	if recorded.get("mode") == "first_person" or (recorded.is_empty() and input.look != Vector2.ZERO):
+		view_readout.text = "운전석 좌우 %+.0f° · 상하 %+.0f°" % [rad_to_deg(input.look.x), rad_to_deg(input.look.y)]
+	elif not recorded.is_empty():
+		view_readout.text = "플레이어 시점  %s" % {"follow": "추적", "fixed": "고정", "free": "자유"}.get(recorded.mode, recorded.mode)
+	else:
+		view_readout.text = "원본 카메라 미기록"
 	var values := [absf(input.steer), input.throttle, input.service_brake, absf(input.lift)]
 	for i in input_bars.size():
 		input_bars[i].value = values[i]
@@ -273,7 +301,7 @@ func update_violation_card(tick: int) -> void:
 			break
 	var severity := str(closest.get("severity", "info"))
 	warning.add_theme_color_override("font_color", Kit.severity_color(severity))
-	warning.text = "%s\n%s\n%s" % [closest.get("title", "위반"), closest.get("detail", ""), advice]
+	warning.text = "%s\n%s\n%s" % [closest.get("title", "위반"), Analysis.review_detail(closest), advice]
 
 
 func toggle_play() -> void:
@@ -294,6 +322,8 @@ func skip(seconds: int) -> void:
 func set_camera_mode(mode: int) -> void:
 	camera_mode = mode
 	camera_choice.select(camera_mode)
+	rig.set_physics_process(camera_mode != PLAYER_CAMERA)
+	rig.set_process_unhandled_input(camera_mode != PLAYER_CAMERA)
 	fixed_camera.visible = camera_mode == 2 and not markers.is_empty()
 	match camera_mode:
 		0:
@@ -305,6 +335,8 @@ func set_camera_mode(mode: int) -> void:
 				rig.set_mode("fixed", markers[maxi(0, fixed_camera.selected)])
 		3:
 			rig.set_mode("free")
+		PLAYER_CAMERA:
+			rig.set_mode("follow", vehicle)
 	_refresh_replay_camera(player.current_tick)
 
 
@@ -325,6 +357,23 @@ func _refresh_replay_camera(tick: int) -> void:
 		rig.set_follow_reference(_rollover_camera_yaw if show_rollover else NAN)
 	elif camera_mode == 1:
 		rig.refresh_target()
+	elif camera_mode == PLAYER_CAMERA:
+		var camera := rig.get_node("Camera3D") as Camera3D
+		var view := player.recorded_view()
+		if not view.is_empty():
+			var p: Array = view.pos
+			var q: Array = view.rot
+			camera.global_transform = Transform3D(Basis(Quaternion(q[0], q[1], q[2], q[3]).normalized()),
+				Vector3(p[0], p[1], p[2]))
+			camera.fov = float(view.fov)
+		elif not _has_recorded_camera:
+			var look := player.input_at(tick).look
+			var origin := _cab_eye.global_position if is_instance_valid(_cab_eye) else vehicle.to_global(VehicleMarkersScript.FALLBACK["EyePoint"])
+			var pitch := _cab_eye.rotation.x if is_instance_valid(_cab_eye) else 0.0
+			var basis := vehicle.global_basis.orthonormalized() * Basis.from_euler(Vector3(pitch + look.y, PI + look.x, 0.0))
+			camera.global_transform = Transform3D(basis, origin)
+		else:
+			rig.set_mode("follow", vehicle)
 
 
 func update_overhead() -> void:
@@ -372,12 +421,3 @@ func update_proximity(npcs: Array) -> void:
 			best = distance
 			proximity.global_position = point + Vector3.UP * 0.09
 			proximity.show()
-
-
-static func read_report(path: String) -> Dictionary:
-	var report_path := path.trim_suffix(".json") + ".report.json"
-	if FileAccess.file_exists(report_path):
-		var report: Variant = JSON.parse_string(FileAccess.get_file_as_string(report_path))
-		if report is Dictionary and report.get("schema", "") == Contracts.REPORT_SCHEMA:
-			return report
-	return {}

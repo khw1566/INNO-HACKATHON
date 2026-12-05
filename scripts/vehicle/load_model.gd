@@ -36,6 +36,11 @@ func is_attached() -> bool:
 	return attached != null and is_instance_valid(attached)
 
 
+## 내려놓은 팔레트와 포크가 아직 겹치면 충돌 예외가 유지된다.
+func is_withdrawing_from(pallet: RigidBody3D) -> bool:
+	return _released_on_support.has(pallet)
+
+
 ## 부착된 하중의 무게중심(차량 로컬).
 func load_com_local() -> Vector3:
 	if not is_attached():
@@ -173,13 +178,15 @@ func release(kind := "dropped", impulse := Vector3.ZERO, cause := "") -> void:
 
 
 ## 낙하(A2-24): 분리 + 약간의 초기 속도.
-func drop_fell(cause: String) -> void:
+func drop_fell(cause: String, inherit_rotation := false) -> void:
 	if not is_attached():
 		return
-	var fwd := body.global_transform.basis.z
-	var m := attached.mass
 	var pallet := attached
-	release("fell", fwd * m * 1.2 + Vector3.UP * m * 0.5, cause)
+	var separation_velocity := body.global_basis.z * 1.2 + Vector3.UP * 0.5
+	if inherit_rotation:
+		var offset := pallet.global_position - body.to_global(body.center_of_mass)
+		separation_velocity = body.angular_velocity.cross(offset)
+	release("fell", separation_velocity * pallet.mass, cause)
 	pallet.set_meta("fell_cause", cause)
 
 

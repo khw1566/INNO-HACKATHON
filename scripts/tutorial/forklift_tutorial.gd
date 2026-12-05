@@ -9,8 +9,10 @@ const WorkerVisual := preload("res://scripts/npc/npc_visual.gd")
 const STREET_LIMIT := 12.0
 const SPEED_DEMO_THRESHOLD := 10.0
 const CURVE_LIMIT := 4.0
+const TIP_DEMO_TURN_SECONDS := 0.30
 const RECOVERY_SECONDS := 4.0
 const STOPPED := 0.25
+const UNLOAD_STOP_KMH := 0.65
 const TRAVEL_LIFT := 0.17
 const PARK_LIFT := 0.015
 const PARK_CAMERA_YAW := PI + PI * 0.23
@@ -86,6 +88,7 @@ var blocker_details: Label
 var blocker_message := ""
 var control_hint := ""
 var control_hint_left := 0.0
+var tip_turn_seconds := 0.0
 var dismissed_message := ""
 var checking_exit := false
 
@@ -188,7 +191,7 @@ func _make_blocker_popup(layer: CanvasLayer) -> void:
 
 
 func _on_interlock_blocked(event: Dictionary) -> void:
-	if awaiting or checking_exit or step == Step.DONE:
+	if awaiting or truck.tipped or checking_exit or step == Step.DONE:
 		return
 	var reason := str(event.get("reason", ""))
 	var hint: String = INTERLOCK_HINTS.get(reason, "")
@@ -236,12 +239,15 @@ func _restart() -> void:
 
 
 func _enter(next: Step, safe_run := false) -> void:
+	if truck.tipped:
+		$CameraRig.restore_rollover_view()
 	if step in [Step.PARK, Step.DONE] and next != Step.PARK:
 		$CameraRig.set_follow_reference(NAN)
 	step = next
 	retry = safe_run
 	awaiting = false
 	recovery_left = 0.0
+	tip_turn_seconds = 0.0
 	blocked_seconds = 0.0
 	hit_wall = false
 	approach_checked = false
@@ -301,9 +307,9 @@ func _enter(next: Step, safe_run := false) -> void:
 			_restore_cargo()
 			_mark("왼쪽 곡선 · 4 km/h 미만", Vector3(49.4, 2.55, -3.1))
 		Step.UNLOAD:
-			_place(Vector3(52, 0, -11.8), Vector3.FORWARD, true, 0.12, 1)
+			_place(Vector3(Course.UNLOAD_CENTER.x, 0, -11.8), Vector3.FORWARD, true, 0.12, 1)
 			_restore_cargo()
-			_mark("하역 위치", Vector3(52, 2.55, -16.7))
+			_mark("하역 구역", Vector3(Course.UNLOAD_CENTER.x, 2.55, Course.UNLOAD_CENTER.y))
 		Step.PARK:
 			_place(Vector3(Course.PARK_CENTER.x, 0, -16.5), Vector3.FORWARD, true, 0.10, 1)
 			$CameraRig.set_mode("follow")
@@ -406,10 +412,10 @@ func _physics_process(dt: float) -> void:
 		return
 	if truck.tipped:
 		if truck.tip_lock:
-			_pause("차체가 전도되었습니다. 포크를 낮추고 회전 전에 감속하세요.", step == Step.TIP and not retry)
+			_enter(step, retry or step == Step.TIP)
+			hud.show_message("구간 복구 완료 · 포크를 낮추고 회전 전에 감속하세요.", Kit.OK, 3.0)
 		else:
-			blocker_message = "차체가 넘어지고 있습니다. 외부 시점에서 전도 과정을 확인하세요."
-			_refresh_blocker()
+			_refresh_prompt()
 		return
 	var p := truck.global_position
 	var speed := absf(st.speed_kmh)
@@ -427,14 +433,9 @@ func _physics_process(dt: float) -> void:
 	if blocked_seconds >= 2.0:
 		_pause("차량이 앞으로 움직이지 못합니다. 구간 시작 위치로 돌아갑니다.")
 		return
-	if step in [Step.DROP, Step.TIP, Step.UNLOAD] and not truck.load_model.is_attached() and not unloaded:
-		var dropped_in_bay := step == Step.UNLOAD and absf(p.x - 52.0) < 0.85 and p.z < -14.2 and p.z > -16.2 and stopped and st.parking_brake
-		if dropped_in_bay and not cargo.has_meta("fell_cause"):
-			unloaded = true
-			blocker_message = ""
-		else:
-			_pause("화물이 작업 위치 밖에서 포크를 벗어났습니다. 이 구간을 다시 시도하세요.")
-			return
+	if step in [Step.DROP, Step.TIP] and not truck.load_model.is_attached():
+		_pause("화물이 작업 위치 밖에서 포크를 벗어났습니다. 이 구간을 다시 시도하세요.")
+		return
 	match step:
 		Step.START:
 			if inspection == 4:
@@ -471,12 +472,9 @@ func _physics_process(dt: float) -> void:
 		Step.DROP:
 			_drop(st, p, speed, stopped)
 		Step.TIP:
-			_curve(st, p, speed)
+			_curve(st, p, speed, dt)
 		Step.UNLOAD:
-			if unloaded and p.z > -12.5 and stopped:
-				_enter(Step.PARK)
-			elif p.z < -17.2:
-				_pause("하역선을 지나쳤습니다. 표시된 위치 앞에 정차하세요.")
+			_update_unload(speed)
 		Step.PARK:
 			if checking_exit:
 				blocker_message = _exit_blocker(st)
@@ -487,6 +485,33 @@ func _physics_process(dt: float) -> void:
 func _on_truck_body_entered(body: Node) -> void:
 	if body is CollisionObject3D and (body.collision_layer & Contracts.LAYER_BUILDING) != 0:
 		hit_wall = true
+
+
+func _update_unload(speed: float) -> void:
+	if truck.load_model.is_attached():
+		unloaded = false
+		blocker_message = ""
+		return
+	if cargo.has_meta("fell_cause"):
+		_pause("팔레트가 떨어졌습니다. 먼저 멈춘 뒤 포크를 낮춰 하역하세요.")
+		return
+	if not _pallet_in_unload_bay():
+		unloaded = false
+		blocker_message = "팔레트가 하역 구역 밖에 있습니다.\n포크를 다시 넣고 R로 들어 표시된 틀 안에 내려놓으세요."
+		return
+	if speed >= UNLOAD_STOP_KMH:
+		if not unloaded:
+			blocker_message = "팔레트가 하역 구역에 있습니다. 차량을 멈춘 뒤 포크를 빼세요."
+		return
+	unloaded = true
+	blocker_message = ""
+	if not truck.load_model.is_withdrawing_from(cargo):
+		_enter(Step.PARK)
+
+
+func _pallet_in_unload_bay() -> bool:
+	var point := cargo.global_position
+	return Course.UNLOAD_BAY.has_point(Vector2(point.x, point.z))
 
 
 func _crossing(dt: float, st: Contracts.VehicleState, p: Vector3, stopped: bool) -> void:
@@ -529,10 +554,14 @@ func _drop(st: Contracts.VehicleState, p: Vector3, speed: float, stopped: bool) 
 		_enter(Step.TIP)
 
 
-func _curve(st: Contracts.VehicleState, p: Vector3, speed: float) -> void:
+func _curve(st: Contracts.VehicleState, p: Vector3, speed: float, dt: float) -> void:
 	if not retry and p.x >= 45.0 and st.lift >= 0.48 and speed >= 1.2 and truck.last_input.steer > 0.22:
-		truck.start_lateral_rollover(truck.last_input.steer, "tutorial")
-	elif retry and p.x >= 45.5 and (st.lift > TRAVEL_LIFT or speed >= CURVE_LIMIT):
+		tip_turn_seconds += dt
+		if tip_turn_seconds >= TIP_DEMO_TURN_SECONDS:
+			truck.start_lateral_rollover(truck.last_input.steer, "tutorial")
+		return
+	tip_turn_seconds = 0.0
+	if retry and p.x >= 45.5 and (st.lift > TRAVEL_LIFT or speed >= CURVE_LIMIT):
 		_pause("곡선 진입 전 포크를 낮추고 속도를 4 km/h 미만으로 줄이세요.")
 	elif p.z <= -9.3 and p.x > 49.4 and p.x < 54.6 and truck.global_basis.z.dot(Vector3.FORWARD) > 0.75:
 		if st.lift <= TRAVEL_LIFT and speed < CURVE_LIMIT:
@@ -636,12 +665,17 @@ func get_minimap_zones() -> Array[Dictionary]:
 func _refresh_prompt() -> void:
 	var st := truck.get_state()
 	var parked := step == Step.PARK and _parking_position(st)
+	var ready_to_unload := step == Step.UNLOAD and not unloaded and is_instance_valid(cargo) and _pallet_in_unload_bay()
 	header.text = "%d/9   %s" % [step + 1, TITLES[step]] if step != Step.DONE else TITLES[step]
 	var message := ""
 	var button := ""
 	if awaiting:
 		message = "%d초 후 이 구간을 자동으로 다시 시작합니다." % ceili(recovery_left)
 		button = "다시 시작 [E]"
+	elif truck.tipped:
+		message = "높이 든 화물 때문에 차체가 곡선 바깥으로 기웁니다." if step == Step.TIP and not retry \
+			else "차체가 전도됐습니다."
+		message += "\n차체가 멈추면 자동으로 구간을 복구합니다."
 	else:
 		match step:
 			Step.START:
@@ -670,9 +704,9 @@ func _refresh_prompt() -> void:
 			Step.DROP:
 				message = "포크를 낮게 유지하세요. 4로 1단을 선택해 서행하고 정지선 전에 멈추세요." if retry else "체험 · 2단으로 직진해 5 km/h까지 가속한 뒤 W를 놓고 S를 깊게 밟으세요."
 			Step.TIP:
-				message = "포크를 낮게 두고 곡선 전에 4 km/h 미만으로 감속하세요. 왼쪽 곡선을 따라 조향하세요." if retry else "체험 · 정차 중 R로 포크를 절반 이상 올리세요. 곡선 시작에서 A로 왼쪽을 향해 조향하세요."
+				message = "포크를 낮게 두고 곡선 전에 4 km/h 미만으로 감속하세요. 왼쪽 곡선을 따라 조향하세요." if retry else "체험 · 정차 중 R로 포크를 절반 이상 올리세요. 곡선에 진입하며 A를 눌러 왼쪽으로 돌아보세요."
 			Step.UNLOAD:
-				message = "후방을 확인하고 3으로 후진해 포크를 빼낸 뒤 정지하세요." if unloaded else "표시된 하역 위치 앞에 정지하세요. 주차 브레이크를 체결하고 F로 팔레트를 바닥에 내려놓으세요."
+				message = "하역 위치 확인. 후방을 확인하고 3으로 후진해 포크를 빼낸 뒤 멈추세요." if unloaded else "팔레트 중심을 하역 틀 안에 맞추세요. 멈춘 뒤 F로 바닥에 내려놓으세요."
 			Step.PARK:
 				if parked and absf(st.speed_kmh) < STOPPED:
 					message = "주차 위치 확인\n2 중립 → Space 주차 브레이크 → F 포크 내리기 → I 전원 끄기 → J 벨트 풀기 → E 하차"
@@ -682,14 +716,14 @@ func _refresh_prompt() -> void:
 			Step.DONE:
 				message = "운행 전 점검, 위험 대응, 주차 및 하차를 모두 마쳤습니다."
 				button = "로비로 돌아가기 [E]"
-	if not awaiting and step in [Step.SPEED, Step.CROSSING, Step.CRUSH, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
+	if not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.CRUSH, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
 			and not st.engine_running and not parked:
 		message += "\n시동이 꺼져 있습니다. 중립(2)과 주차 브레이크를 확인한 뒤 K로 다시 시동하세요."
-	elif not awaiting and step in [Step.SPEED, Step.CROSSING, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
+	elif not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
 			and not st.seat_belt and not parked:
 		message += "\n이동하려면 J로 안전벨트를 착용하세요."
-	elif not awaiting and step in [Step.SPEED, Step.CROSSING, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
-			and st.parking_brake and not parked:
+	elif not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
+			and st.parking_brake and not parked and not ready_to_unload:
 		if step != Step.TIP or retry or st.lift >= 0.48:
 			message += "\n출발할 때 1로 전진을 선택하고 Space로 주차 브레이크를 해제하세요." if not unloaded \
 				else "\n후진을 선택한 상태에서 Space로 주차 브레이크를 해제하세요."

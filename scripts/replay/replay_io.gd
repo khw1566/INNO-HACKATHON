@@ -166,6 +166,15 @@ func list_replays(dir := REPLAY_DIR) -> Array:
 	return out
 
 
+static func read_report(path: String) -> Dictionary:
+	var report_path := path.trim_suffix(".json") + ".report.json"
+	if FileAccess.file_exists(report_path):
+		var report: Variant = JSON.parse_string(FileAccess.get_file_as_string(report_path))
+		if report is Dictionary and report.get("schema") == Contracts.REPORT_SCHEMA:
+			return report
+	return {}
+
+
 ## 녹화 파일을 이름(=시각) 순으로 keep개 남기고, 지운 녹화의 보고서·피드백도 정리한다.
 static func prune(dir := REPLAY_DIR, keep := MAX_KEEP) -> int:
 	var d := DirAccess.open(dir)

@@ -126,7 +126,7 @@ func _save_feedback(feedback: Dictionary, path: String, report: Dictionary) -> v
 func open_replay(path: String = "", start_tick: int = -1, return_to: String = "results", verification: Dictionary = {}) -> void:
 	if path != "":
 		last_replay_path = path
-		if return_to == "lobby":
+		if return_to in ["lobby", "history"]:
 			sample_review = false
 	replay_start_tick = start_tick
 	replay_return = return_to

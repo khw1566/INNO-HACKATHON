@@ -6,6 +6,7 @@ const Rugged = preload("res://scripts/ui/rugged_surface.gd")
 const Settings = preload("res://scripts/ui/lobby_settings.gd")
 const Flow = preload("res://scripts/ui/scene_flow.gd")
 const DrivePreview = preload("res://scenes/lobby_drive.tscn")
+const DrivingHistory = preload("res://scripts/ui/driving_history.gd")
 const ExcavatorSave = preload("res://excavator/scripts/site_save.gd")
 
 const DIFFICULTIES := [
@@ -73,6 +74,9 @@ func _ready() -> void:
 	Style.place_center(settings)
 	settings.closed.connect(back_to_menu)
 	settings.hide()
+	if SceneFlow.replay_return == "history":
+		SceneFlow.replay_return = "lobby"
+		show_history(SceneFlow.last_replay_path)
 	if get_tree().has_meta(ExcavatorSave.LOAD_ERROR_META):
 		get_tree().remove_meta(ExcavatorSave.LOAD_ERROR_META)
 		show_excavator("저장한 굴착 현장을 복원하지 못했습니다.")
@@ -206,6 +210,7 @@ func show_library() -> void:
 	play_button = action(box, "선택한 기록 재생", open_selected)
 	play_button.visible = not entries.is_empty()
 	list.item_activated.connect(func(_index: int) -> void: open_selected())
+	action(box, "운전 통계", _history_from_library)
 	var sample := action(box, "예시 결과 보기", SceneFlow.open_sample_results)
 	action(box, "뒤로", back_to_menu)
 	if entries.is_empty():
@@ -213,6 +218,31 @@ func show_library() -> void:
 	else:
 		list.select(0)
 		list.grab_focus()
+
+
+func _history_from_library() -> void:
+	var selected := list.get_selected_items()
+	show_history(str(list.get_item_metadata(selected[0])) if not selected.is_empty() else "")
+
+
+func show_history(preferred_path := "") -> void:
+	if is_instance_valid(drawer):
+		drawer.hide()
+		drawer.queue_free()
+	menu.hide()
+	var history := DrivingHistory.new()
+	drawer = history
+	add_child(history)
+	history.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	history.offset_left = 36
+	history.offset_top = 30
+	history.offset_right = -36
+	history.offset_bottom = -30
+	history.closed.connect(func() -> void:
+		back_to_menu()
+		show_library()
+	)
+	history.load_history(Flow.list_replays(), preferred_path)
 
 
 func open_selected() -> void:

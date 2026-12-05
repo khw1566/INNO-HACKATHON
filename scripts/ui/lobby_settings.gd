@@ -1,7 +1,7 @@
 extends PanelContainer
 ## 원본: Excavator-Simulation/site-prototype/scripts/lobby_settings.gd
 ## 설정 패널(로비·일시정지 공용). 탭 = 그래픽·오디오·조작·기타. 값은 user://settings.cfg에 저장.
-## 강화학습 탭은 제거했고, 기타 탭에 LLM 브리지 주소와 연결 시험 버튼을 둔다.
+## 기타 탭에서 AI 피드백 연결을 확인할 수 있다.
 
 signal closed
 signal graphics_saved(config: ConfigFile)
@@ -11,6 +11,7 @@ const LodSettings = preload("res://scripts/ui/lod_settings.gd")
 const Style = preload("res://scripts/ui/menu_style.gd")
 const Kit = preload("res://scripts/ui/ui_kit.gd")
 const Rugged = preload("res://scripts/ui/rugged_surface.gd")
+const FeedbackClient = preload("res://scripts/feedback/feedback_client.gd")
 const GRAPHICS := [
 	["shadows", "그림자 품질", ["끄기", "낮음", "중간", "높음"], 3],
 	["antialiasing", "안티에일리어싱", ["끄기", "2× MSAA", "4× MSAA", "8× MSAA"], 1],
@@ -31,7 +32,6 @@ const CONTROLS := [
 const SECTIONS := {"graphics": GRAPHICS, "audio": AUDIO, "controls": CONTROLS}
 const TABS := ["그래픽", "오디오", "조작", "기타"]
 const KEY_GUIDE := "W/S 가속·브레이크  A/D 조향  1/2/3 전진·중립·후진  Space 주차 브레이크\n4/5/6 기어 1/2/3단 (1단 정밀 작업)\nR/F 포크  T/G 틸트  H 경적  L/B 전조등·경광등  J 벨트  I/K 시동  P 전화 무시  F1 시점  Esc 일시정지\n운전석 시야각  휠 위로 확대  휠 아래로 광각  휠 클릭으로 초기화"
-const BRIDGE_URL := "http://127.0.0.1:8765"
 
 var choices: Dictionary = {}
 var slider_readouts: Dictionary = {}
@@ -40,7 +40,8 @@ var saved: Dictionary = {}
 var tabs: TabContainer
 var apply: Button
 var feedback: Label
-var bridge_status: Label
+var ai_status: Label
+var testing_gemini := false
 var http: HTTPRequest
 var in_game := false
 
@@ -101,7 +102,9 @@ func _ready() -> void:
 	footer.add_child(apply)
 	tabs.tab_changed.connect(func(_tab: int) -> void: show_feedback(false))
 	http = HTTPRequest.new()
-	http.timeout = 3.0
+	http.timeout = 8.0
+	http.max_redirects = 0
+	http.body_size_limit = 16384
 	add_child(http)
 	http.request_completed.connect(_on_health)
 
@@ -179,39 +182,51 @@ func build_misc(pane: Control) -> void:
 	var lang := Label.new()
 	lang.text = "언어: 한국어 (고정)"
 	rows.add_child(lang)
-	var bridge_row := HBoxContainer.new()
-	bridge_row.add_theme_constant_override("separation", 9)
-	rows.add_child(bridge_row)
+	var ai_row := HBoxContainer.new()
+	ai_row.add_theme_constant_override("separation", 9)
+	rows.add_child(ai_row)
 	var addr := Label.new()
-	addr.text = "AI 피드백 브리지: %s" % BRIDGE_URL
+	addr.text = "AI 피드백 · Gemini 3.5 Flash-Lite"
 	addr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bridge_row.add_child(addr)
+	ai_row.add_child(addr)
 	var test := Button.new()
 	test.text = "연결 시험하기"
 	test.custom_minimum_size = Vector2(130, 36)
-	test.pressed.connect(test_bridge)
-	bridge_row.add_child(test)
-	bridge_status = Label.new()
-	bridge_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bridge_status.add_theme_font_size_override("font_size", 14)
-	bridge_status.text = "브리지가 꺼져 있어도 결과 화면은 오프라인 피드백으로 동작합니다."
-	rows.add_child(bridge_status)
+	test.pressed.connect(test_feedback_connection)
+	ai_row.add_child(test)
+	ai_status = Label.new()
+	ai_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ai_status.add_theme_font_size_override("font_size", 14)
+	ai_status.text = "훈련 종료 시 자동으로 연결합니다. 연결할 수 없으면 오프라인 피드백을 표시합니다."
+	rows.add_child(ai_status)
 
 
-func test_bridge() -> void:
-	bridge_status.text = "연결 확인 중…"
+func test_feedback_connection() -> void:
+	ai_status.text = "연결 확인 중…"
 	http.cancel_request()
-	if http.request(BRIDGE_URL + "/health") != OK:
-		bridge_status.text = "요청을 보내지 못했습니다. 오프라인 피드백을 사용합니다."
+	var key := FeedbackClient.api_key()
+	testing_gemini = not key.is_empty()
+	var url := FeedbackClient.BRIDGE + "/health"
+	var headers := PackedStringArray()
+	if testing_gemini:
+		url = FeedbackClient.model_url()
+		headers = FeedbackClient.auth_headers(key)
+	if http.request(url, headers) != OK:
+		ai_status.text = "요청을 보내지 못했습니다. 오프라인 피드백을 사용합니다."
 
 
 func _on_health(result: int, code: int, _headers: PackedStringArray, data: PackedByteArray) -> void:
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		bridge_status.text = "브리지에 연결할 수 없습니다(start_bridge.bat 실행 여부 확인). 오프라인 피드백을 사용합니다."
+	if testing_gemini:
+		if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+			ai_status.text = "Gemini 연결됨"
+		else:
+			ai_status.text = "Gemini에 연결할 수 없습니다. API 키와 인터넷 연결을 확인해 주세요."
 		return
-	var parsed: Variant = JSON.parse_string(data.get_string_from_utf8())
-	var has_key: bool = parsed is Dictionary and bool(parsed.get("has_key", false))
-	bridge_status.text = "브리지 연결됨" + ("" if has_key else " · API 키가 없어 오프라인 피드백을 사용합니다.")
+	var parsed: Variant
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+		parsed = JSON.parse_string(data.get_string_from_utf8())
+	var has_key: bool = parsed is Dictionary and parsed.get("has_key", false) == true
+	ai_status.text = "로컬 피드백 브리지 연결됨" if has_key else "Gemini API 키가 없어 오프라인 피드백을 사용합니다."
 
 
 func open_settings() -> void:

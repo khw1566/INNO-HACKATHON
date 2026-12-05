@@ -200,6 +200,25 @@ func input_at(tick: int) -> Contracts.InputState:
 	return _input_states[index].duplicate_state() if index >= 0 else Contracts.InputState.new()
 
 
+func recorded_view() -> Dictionary:
+	if snapshots.is_empty():
+		return {}
+	var index := _index_at(_pos)
+	var first: Dictionary = snapshots[index]
+	var a: Dictionary = first.get("view", {})
+	if a.is_empty():
+		return {}
+	if index == snapshots.size() - 1:
+		return a
+	var second: Dictionary = snapshots[index + 1]
+	var b: Dictionary = second.get("view", {})
+	if a.get("mode") != b.get("mode"):
+		return a
+	var weight := clampf(inverse_lerp(float(first.tick), float(second.tick), _pos), 0.0, 1.0)
+	return {"mode": a.mode, "fov": lerpf(float(a.fov), float(b.fov), weight),
+		"pos": _lerp_arr(a.pos, b.pos, weight), "rot": _slerp_arr(a.rot, b.rot, weight)}
+
+
 ## [from_tick, to_tick] 사이 이벤트(signal 필터 선택).
 func events_between(from_tick: int, to_tick: int, signal_name := "") -> Array:
 	var out: Array = []

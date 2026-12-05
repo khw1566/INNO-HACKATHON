@@ -36,6 +36,7 @@ var max_frame_usec := 0
 
 var _main: Node
 var _vehicle: Node
+var _camera_rig: Node3D
 var _prev_input: Contracts.InputState
 var _last_tick := -1
 var _rollover_tick := -1
@@ -48,6 +49,7 @@ func _init() -> void:
 
 func setup(main: Node) -> void:
 	_main = main
+	_camera_rig = main.get_node_or_null("CameraRig") as Node3D
 	_connect_bus()
 
 
@@ -103,7 +105,7 @@ func finish() -> String:
 		return ""
 	var rel := _last_tick - start_tick
 	if rel > int(snapshots[-1]["tick"]):
-		snapshots.append(build_snapshot(get_tree(), _vehicle, rel, false))
+		snapshots.append(_capture(rel))
 	recording = false
 	var path := ReplayIO.make_path(str(header.get("scenario_id", "free")), str(header.get("difficulty", "normal")), replay_dir)
 	var io := ReplayIO.new()
@@ -160,9 +162,21 @@ func _sample(abs_tick: int) -> void:
 			inputs.append({"tick": rel, "in": delta})
 			_prev_input = input.duplicate_state()
 	if rel % SNAPSHOT_EVERY == 0 or rel == _rollover_tick or _needs_rollover_sample(rel, input):
-		var snap := build_snapshot(get_tree(), _vehicle, rel, false)
+		var snap := _capture(rel)
 		snapshots.append(snap)
 		snapshot_taken.emit(snap)
+
+
+func _capture(tick: int) -> Dictionary:
+	var snap := build_snapshot(get_tree(), _vehicle, tick, false)
+	if is_instance_valid(_camera_rig):
+		var camera := _camera_rig.get_node_or_null("Camera3D") as Camera3D
+		if camera and camera.current and "mode" in _camera_rig:
+			var pose: Dictionary = ReplayIO.json_safe(camera.global_transform)
+			pose["mode"] = str(_camera_rig.mode)
+			pose["fov"] = camera.fov
+			snap["view"] = pose
+	return snap
 
 
 func _needs_rollover_sample(tick: int, input: Contracts.InputState) -> bool:

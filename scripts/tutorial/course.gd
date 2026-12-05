@@ -6,6 +6,9 @@ const WHITE := Color("#f4ead5")
 const STEEL := Color("#485b65")
 const ASPHALT := Color("#303c44")
 const TRAINING_GROUND := Rect2(-12, -35, 78, 52)
+const UNLOAD_CENTER := Vector2(52.0, -16.7)
+const UNLOAD_SIZE := Vector2(3.4, 2.8)
+const UNLOAD_BAY := Rect2(UNLOAD_CENTER - UNLOAD_SIZE * 0.5, UNLOAD_SIZE)
 const PARK_CENTER := Vector2(55.5, -23.0)
 const PARK_SIZE := Vector2(2.6, 5.4)
 const PARK_BAY := Rect2(PARK_CENTER - PARK_SIZE * 0.5, PARK_SIZE)
@@ -44,8 +47,9 @@ static func build(course: Node3D) -> Node3D:
 	var unload := Node3D.new()
 	unload.name = "UnloadMarkings"
 	course.add_child(unload)
-	box(unload, Vector3(52, 0.012, -16.7), Vector3(1.7, 0.018, 1.5), Color("#526d68"))
-	stripe(unload, Vector3(50.55, 0.038, -15.2), Vector3(53.45, 0.038, -15.2), AMBER, 0.14)
+	unload.position = Vector3(UNLOAD_CENTER.x, 0, UNLOAD_CENTER.y)
+	box(unload, Vector3(0, 0.013, 0), Vector3(UNLOAD_SIZE.x, 0.02, UNLOAD_SIZE.y), Color("#2c4c4f"))
+	_outline_bay(unload, UNLOAD_SIZE, CYAN)
 	return _build_parking_bay(course)
 
 
@@ -54,10 +58,11 @@ static func minimap_zones() -> Array[Dictionary]:
 	for part in range(1, 7):
 		var angle := PI * 0.5 * part / 6.0
 		track.append(Vector2(46 + 6.0 * sin(angle), -6 + 6.0 * cos(angle)))
-	track.append(Vector2(52, -16.7))
+	track.append(UNLOAD_CENTER)
 	return [
 		{"rect": TRAINING_GROUND, "color": ASPHALT},
 		{"rect": TRAINING_GROUND, "polyline": track},
+		{"rect": UNLOAD_BAY, "color": CYAN},
 		{"rect": PARK_BAY, "color": CYAN},
 	]
 
@@ -69,12 +74,7 @@ static func _build_parking_bay(course: Node3D) -> Node3D:
 	course.add_child(bay)
 	var half := PARK_SIZE * 0.5
 	box(bay, Vector3(0, 0.013, 0), Vector3(PARK_SIZE.x, 0.02, PARK_SIZE.y), Color("#2c4c4f"))
-	var corners := [
-		Vector3(-half.x, 0.034, half.y), Vector3(-half.x, 0.034, -half.y),
-		Vector3(half.x, 0.034, -half.y), Vector3(half.x, 0.034, half.y),
-	]
-	for i in corners.size():
-		stripe(bay, corners[i], corners[(i + 1) % corners.size()], CYAN, 0.14)
+	_outline_bay(bay, PARK_SIZE, CYAN)
 	stripe(bay, Vector3(-half.x + 0.10, 0.037, 0), Vector3(half.x - 0.10, 0.037, 0), AMBER, 0.20)
 
 	var arrow_tip := Vector3(0, 0.034, half.y + 0.38)
@@ -87,6 +87,16 @@ static func _build_parking_bay(course: Node3D) -> Node3D:
 	label.modulate = CYAN
 	label.pixel_size = 0.010
 	return bay
+
+
+static func _outline_bay(bay: Node3D, size: Vector2, color: Color) -> void:
+	var half := size * 0.5
+	var corners := [
+		Vector3(-half.x, 0.034, half.y), Vector3(-half.x, 0.034, -half.y),
+		Vector3(half.x, 0.034, -half.y), Vector3(half.x, 0.034, half.y),
+	]
+	for i in corners.size():
+		stripe(bay, corners[i], corners[(i + 1) % corners.size()], color, 0.14)
 
 
 static func parking_pose_aligned(pose: Transform3D) -> bool:
