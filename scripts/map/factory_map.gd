@@ -11,6 +11,7 @@ const RackBuilder := preload("res://scripts/map/rack_builder.gd")
 const WarehouseBuilder := preload("res://scripts/map/warehouse_builder.gd")
 const TruckBuilder := preload("res://scripts/map/truck_builder.gd")
 const YardDressing := preload("res://scripts/map/yard_dressing.gd")
+const AccidentSites := preload("res://scripts/map/accident/accident_sites.gd")
 const PAVEMENT := preload("res://assets/map/pavement.tres")
 const WEATHERED_PLASTER := preload("res://assets/map/weathered_plaster.tres")
 const LEAF_TEXTURE := preload("res://assets/materials/foliage_cluster.png")
@@ -88,6 +89,8 @@ const DARK_AREAS := [[6.0, 30.0, 14.0, 12.0], [40.0, 38.0, 12.0, 6.0]]
 @export var cargo_seed := 1
 ## 재사용 GLB 소품·배경을 만들지 여부(헤드리스 물리 검사 속도용으로 끌 수 있음).
 @export var build_scenery := true
+## A7 신규 사고 현장(E01 배관 브리지, E02 도크 베이, E06·E07 구역 마커)을 만들지 여부.
+@export var build_accident_sites := true
 @export_tool_button("다시 생성") var rebuild_action := rebuild
 
 var _built := false
@@ -113,6 +116,8 @@ func rebuild() -> void:
 	_build_racks()
 	_build_truck()
 	_build_dock()
+	if build_accident_sites:
+		AccidentSites.build(self)
 	_build_fence()
 	_build_markers()
 	_build_zones()
@@ -219,6 +224,11 @@ func zone_at(pos: Vector3) -> String:
 			best = z["zone_id"]
 			best_area = r.get_area()
 	return best
+
+
+## A7 사고 현장 표(E01·E02·E06·E07 위치와 구역 ID). AccidentSites.site_table() 참고.
+func get_accident_sites() -> Array[Dictionary]:
+	return AccidentSites.site_table()
 
 
 ## 야간에 일부러 어둡게 둔 구역(XZ).
