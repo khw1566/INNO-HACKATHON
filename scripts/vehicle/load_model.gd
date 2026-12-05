@@ -156,11 +156,12 @@ func release(kind := "dropped", impulse := Vector3.ZERO, cause := "") -> void:
 	event_extra = {}
 	attached = null
 	pallet.freeze = false
-	pallet.remove_collision_exception_with(body)
-	body.remove_collision_exception_with(pallet)
 	if kind == "dropped":
+		# 포크(차체 충돌 프록시 포함)가 포켓에서 빠질 때까지 차체·포크와의 충돌 예외를 유지한다.
 		_released_on_support.append(pallet)
 	else:
+		pallet.remove_collision_exception_with(body)
+		body.remove_collision_exception_with(pallet)
 		pallet.remove_collision_exception_with(fork_body)
 	pallet.linear_velocity = body.linear_velocity
 	if impulse != Vector3.ZERO:
@@ -212,6 +213,8 @@ func _restore_cleared_forks() -> void:
 				break
 		if not overlaps:
 			pallet.remove_collision_exception_with(fork_body)
+			pallet.remove_collision_exception_with(body)
+			body.remove_collision_exception_with(pallet)
 			_released_on_support.remove_at(i)
 
 

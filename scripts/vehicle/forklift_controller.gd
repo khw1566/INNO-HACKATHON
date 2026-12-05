@@ -18,6 +18,7 @@ const CockpitPickerScript := preload("res://scripts/input/cockpit_picker.gd")
 const CargoStabilityScript := preload("res://scripts/vehicle/cargo_stability.gd")
 const ParkingWatchScript := preload("res://scripts/vehicle/parking_watch.gd")
 const MastProbeScript := preload("res://scripts/vehicle/mast_probe.gd")
+const ForkWorldProxyScript := preload("res://scripts/vehicle/fork_world_proxy.gd")
 const MAST_TOP_SENSOR_SIZE := Vector3(0.76, 0.12, 0.20)
 
 ## 전도 동작과 쓰러진 자세 표시가 끝나면 한 번 발신.
@@ -60,6 +61,8 @@ var load_model: LoadModelScript
 var tip_model: TipModelScript
 var wheels: WheelModelScript
 var fork_body: AnimatableBody3D
+## 포크·운반 화물을 차체 충돌체로 복제해 트럭·벽·랙에 막히게 한다.
+var world_proxy = ForkWorldProxyScript.new()
 var proximity_sensor: Area3D
 var fork_sensor: Area3D
 
@@ -253,6 +256,7 @@ func _build_fork_body() -> void:
 			impacts.add_child(impact_shape)
 		_fork_shapes.append([cs, s[1], Transform3D(Basis.IDENTITY, s[3]), impact_shape])
 	wheels.exclude = [fork_body.get_rid()]
+	world_proxy.setup(self, _fork_shapes)
 	load_model.setup(self, fork_body, _fork_mount, blades)
 	load_model.load_changed.connect(func(_attached: bool) -> void:
 		wheels.compute_static_targets(mass, center_of_mass))
@@ -473,6 +477,7 @@ func _physics_process(dt: float) -> void:
 	if not tipped:
 		cargo_stability.update(dt, tip_model.accel_local, fork_height, wheels.grounded_count, wheels.ground_normal)
 	_sync_mast_sensor()
+	_sync_world_proxy()
 	# 6. 바퀴
 	var drive := 0.0
 	var brake := input.service_brake
@@ -732,6 +737,19 @@ func _sync_fork_body() -> void:
 		var impact_shape: CollisionShape3D = e[3]
 		if impact_shape:
 			impact_shape.transform = cs.transform
+
+
+func _sync_world_proxy() -> void:
+	var pallet: RigidBody3D = load_model.attached if load_model.is_attached() else null
+	var load_xf := Transform3D.IDENTITY
+	var top: RigidBody3D = null
+	var top_xf := Transform3D.IDENTITY
+	if pallet != null:
+		load_xf = load_model.fork_mount.global_transform * load_model._rel
+		if cargo_stability != null and cargo_stability.has_stack_top():
+			top = cargo_stability._top
+			top_xf = load_xf * cargo_stability._top_rel
+	world_proxy.sync(pallet, load_xf, top, top_xf, not tipped and wheels.grounded_count >= 3)
 
 
 # --- A7 사고 이벤트 부품 ---
