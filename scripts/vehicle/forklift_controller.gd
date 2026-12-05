@@ -1,0 +1,564 @@
+class_name ForkliftController
+extends RigidBody3D
+## 지게차 차체 컨트롤러(A2-16). 매 물리 틱: 입력 → 인터록 → 유압 → 포크 충돌체 → 적재 → 바퀴 힘
+## → 전도 → VehicleState 갱신 → 시각 리그 pose_* → EventBus. 리그는 물리에 관여하지 않는다.
+## 하위 부품(InputRouter·Interlock·Hydraulics·LoadModel·TipModel·WheelProbes·ForkBody·센서·소리)은
+## 씬에 없으면 _ready에서 만든다. 다른 트랙은 get_state()·last_input·EventBus만 쓴다(A2 문서 7장).
+
+const P := preload("res://scripts/vehicle/vehicle_params.gd")
+const InputRouterScript := preload("res://scripts/input/input_router.gd")
+const InterlockScript := preload("res://scripts/vehicle/interlock.gd")
+const HydraulicsScript := preload("res://scripts/vehicle/hydraulics.gd")
+const LoadModelScript := preload("res://scripts/vehicle/load_model.gd")
+const TipModelScript := preload("res://scripts/vehicle/tip_model.gd")
+const WheelModelScript := preload("res://scripts/vehicle/wheel_model.gd")
+const Markers := preload("res://scripts/vehicle/vehicle_markers.gd")
+const Sounds := preload("res://scripts/vehicle/vehicle_sounds.gd")
+const CockpitPickerScript := preload("res://scripts/input/cockpit_picker.gd")
+
+## 전도 후 TIP_LOCK_DELAY초 뒤 한 번 발신(A0가 결과 화면으로 전환).
+signal tip_locked
+signal state_updated(state)
+
+@export var entity_id := "forklift_player"
+
+var state := Contracts.VehicleState.new()
+var last_input := Contracts.InputState.new()
+var seated := true
+## 카메라가 써 넣는 시선 각도(yaw, pitch rad). InputState.look으로 기록된다.
+var look_angles := Vector2.ZERO
+## 1인칭에서 뒤를 돌아본 상태(R08 후진 확인용). VehicleState 필드 추가 요청 중이라 여기 둔다.
+var looking_back := false
+## tip_risk > TIP_WARN(A2-32).
+var tip_warning := false
+var tipped := false
+var tip_lock := false
+var frozen := false
+var camera_rig: Node = null
+
+var visual: Node3D
+var input_router: InputRouterScript
+var interlock: InterlockScript
+var hydraulics: HydraulicsScript
+var load_model: LoadModelScript
+var tip_model: TipModelScript
+var wheels: WheelModelScript
+var fork_body: AnimatableBody3D
+var proximity_sensor: Area3D
+var fork_sensor: Area3D
+
+var _override: Contracts.InputState = null
+var _fork_shapes := []  # [CollisionShape3D, Node3D(리그 노드), Transform3D(오프셋)]
+var _fork_mount: Node3D
+var _fork_tip: Node3D
+var _tines: Array[Node3D] = []
+var _assist := 1.0
+var _drive_level := 0.0  # 엔진 응답(액셀 → 구동력) 지연 상태
+var _tip_timer := 0.0
+var _tip_lock_timer := 0.0
+var _last_block_reason := ""
+var _collision_cooldown := {}  # instance_id -> 남은 초
+var _prox_timer := 0.0
+var _prox_armed := {}  # instance_id -> bool
+var _time := 0.0
+var _sounds: Node
+
+
+func _ready() -> void:
+	add_to_group(Contracts.GROUP_FORKLIFT)
+	set_meta("entity_id", entity_id)
+	collision_layer = Contracts.LAYER_FORKLIFT
+	collision_mask = Contracts.LAYER_WORLD | Contracts.LAYER_CARGO | Contracts.LAYER_NPC \
+		| Contracts.LAYER_DRIVE | Contracts.LAYER_BUILDING | Contracts.LAYER_FORKLIFT
+	mass = P.MASS
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = P.CENTER_OF_MASS
+	can_sleep = false
+	contact_monitor = true
+	max_contacts_reported = 8
+	process_physics_priority = 0
+	if not body_entered.is_connected(_on_body_entered):
+		body_entered.connect(_on_body_entered)
+	visual = get_node_or_null("Visual") as Node3D
+	if visual == null:
+		push_error("ForkliftController: Visual rig missing")
+		visual = Node3D.new()
+		visual.name = "Visual"
+		add_child(visual)
+	_ensure_parts()
+	_build_fork_body()
+	apply_difficulty()
+	if not GameConfig.difficulty_changed.is_connected(_on_difficulty_changed):
+		GameConfig.difficulty_changed.connect(_on_difficulty_changed)
+	_pose_visual(0.0)
+
+
+## 덕 타이핑 setup(main.gd가 호출). 할 일 없음.
+func setup(_main: Node) -> void:
+	pass
+
+
+func _on_difficulty_changed(_name: String) -> void:
+	apply_difficulty()
+
+
+func apply_difficulty() -> void:
+	_assist = float(GameConfig.get_param("stability_assist", 0.7))
+	tip_model.threshold_scale = float(GameConfig.get_param("tip_threshold_scale", 1.0))
+	hydraulics.delay = float(GameConfig.get_param("hydraulic_delay", 0.0))
+	input_router.apply_difficulty()
+
+
+func _ensure_parts() -> void:
+	input_router = _part("InputRouter", InputRouterScript) as InputRouterScript
+	input_router.vehicle = self
+	interlock = _part("Interlock", InterlockScript) as InterlockScript
+	hydraulics = _part("Hydraulics", HydraulicsScript) as HydraulicsScript
+	load_model = _part("LoadModel", LoadModelScript) as LoadModelScript
+	tip_model = _part("TipModel", TipModelScript) as TipModelScript
+	wheels = get_node_or_null("WheelProbes") as WheelModelScript
+	if wheels == null:
+		wheels = WheelModelScript.new()
+		wheels.name = "WheelProbes"
+		add_child(wheels)
+	_sounds = get_node_or_null("Sounds")
+	if _sounds == null:
+		_sounds = Node3D.new()
+		_sounds.name = "Sounds"
+		_sounds.set_script(Sounds)
+		add_child(_sounds)
+	if get_node_or_null("CockpitPicker") == null:
+		var picker := Node.new()
+		picker.name = "CockpitPicker"
+		picker.set_script(CockpitPickerScript)
+		add_child(picker)
+	_fork_mount = Markers.find(visual, "ForkMount")
+	if _fork_mount == null:
+		_fork_mount = Markers.require(visual, "Carriage")
+	_fork_tip = Markers.require(visual, "ForkTip")
+	_tines.clear()
+	for n in ["ForkTineL", "ForkTineR"]:
+		var t := Markers.find(visual, n)
+		if t != null:
+			_tines.append(t)
+	if _tines.size() < 2:
+		push_warning("ForkliftController: fork tines not found; pallet pickup disabled")
+
+
+func _part(node_name: String, script: Script) -> Node:
+	var n := get_node_or_null(node_name)
+	if n == null:
+		n = Node.new()
+		n.name = node_name
+		n.set_script(script)
+		add_child(n)
+	return n
+
+
+## 포크·캐리지·마스트 충돌 프록시(A2-21). top_level AnimatableBody3D를 매 틱 차체에 맞춘다.
+func _build_fork_body() -> void:
+	fork_body = get_node_or_null("ForkBody") as AnimatableBody3D
+	if fork_body == null:
+		fork_body = AnimatableBody3D.new()
+		fork_body.name = "ForkBody"
+		add_child(fork_body)
+	fork_body.top_level = true
+	fork_body.sync_to_physics = true
+	fork_body.collision_layer = Contracts.LAYER_FORKS
+	fork_body.collision_mask = Contracts.LAYER_CARGO | Contracts.LAYER_NPC
+	fork_body.set_meta("entity_id", entity_id + "_forks")
+	add_collision_exception_with(fork_body)
+	for c in fork_body.get_children():
+		c.queue_free()
+	_fork_shapes.clear()
+	var specs := []
+	for i in _tines.size():
+		var side := "L" if i == 0 else "R"
+		specs.append(["Col_Fork" + side, _tines[i], Vector3(0.10, 0.05, 1.07), Vector3(0, 0.025, 0.535)])
+		specs.append(["Col_Shank" + side, _tines[i], Vector3(0.10, 0.45, 0.05), Vector3(0, 0.225, 0.025)])
+	var carriage := Markers.find(visual, "Carriage")
+	if carriage:
+		specs.append(["Col_Carriage", carriage, Vector3(0.90, 0.40, 0.08), Vector3(0, 0.22, 0.13)])
+	var mast := Markers.find(visual, "OuterMast")
+	if mast:
+		specs.append(["Col_Mast", mast, Vector3(0.72, 1.90, 0.12), Vector3(0, 1.0, 0.0)])
+	for s in specs:
+		var cs := CollisionShape3D.new()
+		cs.name = s[0]
+		var box := BoxShape3D.new()
+		box.size = s[2]
+		cs.shape = box
+		fork_body.add_child(cs)
+		_fork_shapes.append([cs, s[1], Transform3D(Basis.IDENTITY, s[3])])
+	wheels.exclude = [fork_body.get_rid()]
+	load_model.setup(self, fork_body, _fork_mount, _tines)
+	# 센서
+	fork_sensor = _sensor("ForkSensor", Contracts.LAYER_CARGO, Vector3(0, 0.4, 0.9), 1.0)
+	proximity_sensor = _sensor("ProximitySensor", Contracts.LAYER_NPC, Vector3(0, 1.0, 0.6), P.PROXIMITY_RADIUS)
+
+
+func _sensor(node_name: String, mask: int, pos: Vector3, radius: float) -> Area3D:
+	var a := get_node_or_null(node_name) as Area3D
+	if a == null:
+		a = Area3D.new()
+		a.name = node_name
+		var cs := CollisionShape3D.new()
+		var sph := SphereShape3D.new()
+		sph.radius = radius
+		cs.shape = sph
+		a.add_child(cs)
+		a.position = pos
+		add_child(a)
+	a.collision_layer = Contracts.LAYER_SENSOR
+	a.collision_mask = mask
+	a.monitoring = true
+	a.monitorable = false
+	return a
+
+
+# --- 공개 API(A2 문서 7장) ---
+
+func get_state() -> Contracts.VehicleState:
+	return state
+
+
+## A5 재시뮬레이션 재생: null이면 키보드 입력으로 돌아간다.
+func set_input_override(input: Contracts.InputState) -> void:
+	_override = input
+
+
+func set_frozen(value: bool) -> void:
+	frozen = value
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	freeze = value
+	if value:
+		linear_velocity = Vector3.ZERO
+		angular_velocity = Vector3.ZERO
+
+
+## A6 시프트 시작: 위치·속도·유압·인터록·적재·전도 상태 초기화.
+func reset_to(xf: Transform3D) -> void:
+	if load_model.is_attached():
+		load_model.release("dropped")
+	global_transform = xf
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
+	hydraulics.reset()
+	interlock.reset()
+	input_router.reset()
+	tip_model.reset()
+	tipped = false
+	tip_lock = false
+	_tip_timer = 0.0
+	_tip_lock_timer = 0.0
+	_last_block_reason = ""
+	state = Contracts.VehicleState.new()
+	state.transform = xf
+	_pose_visual(0.0)
+
+
+## A5 스냅샷 재생: 물리를 멈추고 변환·리그 자세만 적용. d = 리플레이 snapshot의 forklift 객체
+## 또는 VehicleState.to_dict() 형식.
+func apply_snapshot(d: Dictionary) -> void:
+	if not frozen:
+		set_frozen(true)
+	if d.has("pos") and d.has("rot"):
+		var p: Array = d["pos"]
+		var r: Array = d["rot"]
+		global_transform = Transform3D(Basis(Quaternion(r[0], r[1], r[2], r[3]).normalized()), Vector3(p[0], p[1], p[2]))
+	state.transform = global_transform
+	state.lift = float(d.get("lift", state.lift))
+	state.tilt = float(d.get("tilt", state.tilt))
+	state.side_shift = float(d.get("shift", d.get("side_shift", state.side_shift)))
+	state.speed_kmh = float(d.get("speed_kmh", state.speed_kmh))
+	state.tip_risk = float(d.get("tip_risk", state.tip_risk))
+	state.steer_angle = float(d.get("steer_angle", state.steer_angle))
+	state.wheel_travel = float(d.get("wheel_travel", state.wheel_travel))
+	var flags: Dictionary = d.get("flags", d)
+	for k in ["headlamps", "beacon", "horn", "brake_light", "engine_running", "seat_belt", "parking_brake"]:
+		if flags.has(k):
+			state.set(k, bool(flags[k]))
+	if flags.has("engine"):
+		state.engine_running = bool(flags["engine"])
+	hydraulics.reset(state.lift, state.tilt, state.side_shift)
+	_pose_visual(0.0)
+	_sync_fork_body()
+
+
+# --- 물리 틱 ---
+
+func _physics_process(dt: float) -> void:
+	_time += dt
+	if frozen:
+		_update_collision_cooldowns(dt)
+		return
+	# 1. 입력
+	var input: Contracts.InputState = _override.duplicate_state() if _override != null else input_router.sample(dt)
+	last_input = input
+	var speed_kmh := _forward_speed() * 3.6
+	# 2. 인터록
+	var il: Dictionary = interlock.update(input, seated, speed_kmh, tipped)
+	_emit_interlock(input, il)
+	# 3. 유압
+	hydraulics.update(input, dt, il["hydraulics_allowed"], load_model.is_attached())
+	# 4. 리그 자세 → 포크 충돌체
+	if visual.has_method("pose_mechanisms"):
+		visual.pose_mechanisms(hydraulics.lift, hydraulics.tilt, hydraulics.side_shift)
+	_sync_fork_body()
+	var fork_height := hydraulics.lift * P.LIFT_STAGE_TRAVEL * 2.0
+	# 5. 적재
+	load_model.update(dt, hydraulics.lift_velocity, hydraulics.tilt, fork_height, _forward_speed())
+	# 6. 바퀴
+	var drive := 0.0
+	var brake := input.service_brake
+	var throttle := input.throttle if brake < 0.05 else 0.0
+	if il["drive_allowed"]:
+		var dir: int = il["active_direction"]
+		var vmax := (P.MAX_SPEED_FWD_KMH if dir > 0 else P.MAX_SPEED_REV_KMH) / 3.6
+		var ratio := clampf((_forward_speed() * dir) / vmax, 0.0, 1.0)
+		var taper := 1.0 - ratio * ratio * ratio
+		_drive_level = move_toward(_drive_level, throttle, P.ENGINE_SPOOL_RATE * dt)
+		drive = _drive_level * P.DRIVE_FORCE_MAX * taper * dir
+	else:
+		_drive_level = 0.0
+	var engine_brake: bool = interlock.engine_running and throttle < 0.05 and il["active_direction"] != 0
+	var steer := input.steer
+	wheels.apply_forces(self, drive, brake, input.parking_brake, engine_brake, steer)
+	_apply_stability(dt)
+	# 7. 전도
+	tip_model.update(self, dt, load_model.load_mass, load_model.load_com_local(), fork_height)
+	_update_tip(dt)
+	# 8. 상태·리그·이벤트
+	_update_state(input, il, dt)
+	_pose_visual(dt)
+	_update_collision_cooldowns(dt)
+	_update_proximity(dt)
+	_sounds.update(state, tip_warning and str(GameConfig.get_param("tip_warning", "audio")) == "audio")
+	state_updated.emit(state)
+
+
+func _forward_speed() -> float:
+	return linear_velocity.dot(global_transform.basis.z.normalized())
+
+
+func _apply_stability(_dt: float) -> void:
+	if tipped:
+		return
+	var up := global_transform.basis.y.normalized()
+	var ref: Vector3 = wheels.ground_normal if wheels.grounded_count >= 3 else Vector3.UP
+	var axis := up.cross(ref)
+	var s := axis.length()
+	var w := angular_velocity
+	var yaw_axis := up
+	var w_tilt := w - yaw_axis * w.dot(yaw_axis)
+	var k := _assist * P.ASSIST_RESTORE
+	var torque := Vector3.ZERO
+	if s > 0.0001:
+		torque += axis.normalized() * asin(clampf(s, 0, 1)) * k
+	torque -= w_tilt * P.ASSIST_DAMP * _assist
+	if absf(_forward_speed()) < 0.3:
+		torque -= yaw_axis * w.dot(yaw_axis) * P.ASSIST_YAW_DAMP
+	apply_torque(torque)
+
+
+func _update_tip(dt: float) -> void:
+	var risk: float = tip_model.tip_risk
+	tip_warning = risk > P.TIP_WARN
+	if tipped:
+		if not tip_lock:
+			_tip_lock_timer += dt
+			if _tip_lock_timer >= P.TIP_LOCK_DELAY:
+				tip_lock = true
+				tip_locked.emit()
+		return
+	if risk >= 1.0:
+		_tip_timer += dt
+		if _tip_timer >= P.TIP_HOLD:
+			_tip_over(risk)
+	else:
+		_tip_timer = 0.0
+
+
+func _tip_over(risk: float) -> void:
+	tipped = true
+	var edge: int = tip_model.critical_edge
+	var b := global_transform.basis
+	var cause := "lateral"
+	var torque_axis := Vector3.ZERO
+	match edge:
+		0:
+			cause = "forward"
+			torque_axis = b.x.normalized()  # 앞으로 숙임
+		1:
+			torque_axis = b.z.normalized()  # -X(오른쪽)으로 넘어짐
+		2:
+			torque_axis = -b.z.normalized()  # +X(왼쪽)으로 넘어짐
+	apply_torque_impulse(torque_axis * P.TIP_ROLL_IMPULSE)
+	if load_model.is_attached():
+		load_model.drop_fell("tip_over")
+	EventBus.emit_event(&"tip_over", {"tip_risk": risk, "cause": cause, "speed_kmh": state.speed_kmh,
+		"load_mass": load_model.load_mass, "fork_height": state.fork_tip_height})
+
+
+func _emit_interlock(input: Contracts.InputState, il: Dictionary) -> void:
+	var why: String = il["reason"]
+	var trying := input.throttle > 0.05 or input.key_state == Contracts.KEY_START
+	if why == "" or (il["drive_allowed"]):
+		_last_block_reason = ""
+		return
+	if input.key_state == Contracts.KEY_START and il["start_failed"] != "":
+		why = "start_" + str(il["start_failed"])
+	elif input.key_state == Contracts.KEY_START:
+		return  # 시동 성공 틱
+	if trying and why != _last_block_reason:
+		_last_block_reason = why
+		EventBus.emit_event(&"interlock_blocked", {"reason": why})
+
+
+func _update_state(input: Contracts.InputState, il: Dictionary, dt: float) -> void:
+	var prev_v := state.linear_velocity
+	state.tick = SimClock.tick
+	state.transform = global_transform
+	state.linear_velocity = linear_velocity
+	state.angular_velocity = angular_velocity
+	state.speed_kmh = _forward_speed() * 3.6
+	state.steer_angle = input.steer * deg_to_rad(P.MAX_STEER_DEG)
+	state.wheel_travel += wheels.front_speed * dt
+	state.lift = hydraulics.lift
+	state.tilt = hydraulics.tilt
+	state.side_shift = hydraulics.side_shift
+	state.fork_tip_height = _fork_tip.global_position.y
+	state.load_attached = load_model.is_attached()
+	state.load_id = load_model.load_id
+	state.load_mass = load_model.load_mass
+	state.tip_risk = tip_model.tip_risk
+	state.lateral_accel = tip_model.accel_local.x
+	state.engine_running = interlock.engine_running
+	state.key_state = input.key_state
+	state.direction = il["active_direction"]
+	state.parking_brake = input.parking_brake
+	state.seated = seated
+	state.seat_belt = input.seat_belt
+	state.interlock_reason = il["reason"]
+	state.headlamps = input.headlamps
+	state.beacon = input.beacon
+	state.horn = input.horn
+	state.brake_light = input.service_brake > 0.05
+	looking_back = absf(look_angles.x) > deg_to_rad(100.0)
+
+
+func _pose_visual(_dt: float) -> void:
+	if visual == null or not visual.has_method("pose_controls"):
+		return
+	var i := last_input
+	visual.pose_controls(i.steer, i.throttle, i.service_brake, i.key_state, i.direction, i.parking_brake,
+		i.lift, i.tilt, i.side_shift, i.horn)
+	visual.pose_wheels(state.steer_angle / deg_to_rad(P.MAX_STEER_DEG), state.wheel_travel)
+	visual.pose_mechanisms(state.lift, state.tilt, state.side_shift)
+	visual.pose_lights(state.headlamps, 1.0 if state.brake_light else 0.0, state.beacon, _time)
+
+
+func _sync_fork_body() -> void:
+	if fork_body == null:
+		return
+	var xf := global_transform
+	var inv := xf.affine_inverse()
+	fork_body.global_transform = xf
+	for e in _fork_shapes:
+		var cs: CollisionShape3D = e[0]
+		var node: Node3D = e[1]
+		cs.transform = inv * node.global_transform * (e[2] as Transform3D)
+
+
+# --- 충돌·근접(A2-33~34) ---
+
+func _on_body_entered(other: Node) -> void:
+	if other == null or other == fork_body:
+		return
+	var obj := other as CollisionObject3D
+	if obj == null:
+		return
+	if load_model.is_attached() and other == load_model.attached:
+		return
+	var layer := obj.collision_layer
+	var kind := "rack"
+	if other.is_in_group(Contracts.GROUP_NPC) or (layer & Contracts.LAYER_NPC):
+		kind = "npc"
+	elif other.is_in_group(Contracts.GROUP_FORKLIFT):
+		kind = "vehicle"
+	elif layer & Contracts.LAYER_CARGO:
+		kind = "cargo"
+	elif layer & Contracts.LAYER_BUILDING:
+		kind = "building"
+	elif layer & Contracts.LAYER_DRIVE:
+		return  # 바닥(전도 시 차체가 닿는 것 포함)은 충돌로 보지 않는다
+	var id := other.get_instance_id()
+	if _collision_cooldown.get(id, 0.0) > 0.0:
+		return
+	var other_v := Vector3.ZERO
+	var other_m := 1.0e6
+	if other is RigidBody3D:
+		other_v = (other as RigidBody3D).linear_velocity
+		other_m = (other as RigidBody3D).mass
+	elif other is CharacterBody3D:
+		other_v = (other as CharacterBody3D).velocity
+		other_m = 80.0
+	var rel := (linear_velocity - other_v).length()
+	var reduced := mass * other_m / (mass + other_m)
+	var impulse := rel * reduced
+	if kind != "npc" and impulse < P.COLLISION_MIN_IMPULSE:
+		return
+	_collision_cooldown[id] = P.COLLISION_COOLDOWN
+	EventBus.emit_event(&"collision", {"other_id": _entity_id(other), "kind": kind, "impulse": impulse,
+		"speed_kmh": state.speed_kmh})
+	if load_model.is_attached() and kind in ["rack", "building", "vehicle"] and impulse > P.FALL_IMPACT:
+		load_model.drop_fell("impact")
+
+
+func _update_collision_cooldowns(dt: float) -> void:
+	for k in _collision_cooldown.keys():
+		_collision_cooldown[k] -= dt
+		if _collision_cooldown[k] <= 0.0:
+			_collision_cooldown.erase(k)
+
+
+static func _entity_id(n: Node) -> String:
+	for key in ["entity_id", "npc_id", "cargo_id", "id"]:
+		if n.has_meta(key):
+			return str(n.get_meta(key))
+	return str(n.name)
+
+
+func _update_proximity(dt: float) -> void:
+	_prox_timer += dt
+	if _prox_timer < P.PROXIMITY_PERIOD:
+		return
+	_prox_timer = 0.0
+	var seen := {}
+	var inv := global_transform.affine_inverse()
+	for b in proximity_sensor.get_overlapping_bodies():
+		if b == self:
+			continue
+		var id := b.get_instance_id()
+		seen[id] = true
+		var d := footprint_distance(inv * (b as Node3D).global_position)
+		var armed: bool = _prox_armed.get(id, true)
+		if armed and d <= P.PROXIMITY_ALERT:
+			_prox_armed[id] = false
+			EventBus.emit_event(&"proximity_alert", {"other_id": _entity_id(b), "kind": "npc", "distance": d,
+				"speed_kmh": state.speed_kmh, "horn": state.horn})
+		elif not armed and d > P.PROXIMITY_REARM:
+			_prox_armed[id] = true
+	for id in _prox_armed.keys():
+		if not seen.has(id):
+			_prox_armed.erase(id)
+
+
+## 로컬 점에서 차체 평면 외곽(포크 포함)까지 수평 거리.
+static func footprint_distance(local: Vector3) -> float:
+	var dx := maxf(maxf(P.FOOTPRINT_MIN.x - local.x, 0.0), local.x - P.FOOTPRINT_MAX.x)
+	var dz := maxf(maxf(P.FOOTPRINT_MIN.y - local.z, 0.0), local.z - P.FOOTPRINT_MAX.y)
+	return sqrt(dx * dx + dz * dz)
