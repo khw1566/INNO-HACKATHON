@@ -4,7 +4,7 @@ extends Node
 ## 토글(주차·전조등·경광등·벨트·키)은 여기서 래치한다. 쉬움 난이도(controls = "simple")의
 ## 자동 시동·자동 방향 전환(A2-45)도 여기서 만든다. 컨트롤러가 매 물리 틱 sample()을 부른다.
 
-const JOY_DEADZONE := 0.08
+const CabSettings := preload("res://scripts/ui/cab_view_settings.gd")
 const JOY_STEER_AXIS := JOY_AXIS_LEFT_X
 const JOY_THROTTLE_AXIS := JOY_AXIS_TRIGGER_RIGHT
 const JOY_BRAKE_AXIS := JOY_AXIS_TRIGGER_LEFT
@@ -69,6 +69,10 @@ func reset() -> void:
 	_throttle = 0.0
 	_brake = 0.0
 	_last = null
+	_key_start_held = false
+	_cockpit_key_start = false
+	for lever in cockpit_levers:
+		cockpit_levers[lever] = 0.0
 
 
 # --- 콕핏 클릭용 공개 조작 ---
@@ -161,7 +165,9 @@ func sample(dt: float) -> Contracts.InputState:
 	s.lift = clampf(Input.get_action_strength("lift_up") - Input.get_action_strength("lift_down") + cockpit_levers["lift"], -1, 1)
 	s.tilt = clampf(Input.get_action_strength("tilt_back") - Input.get_action_strength("tilt_forward") + cockpit_levers["tilt"], -1, 1)
 	s.side_shift = clampf(Input.get_action_strength("shift_left") - Input.get_action_strength("shift_right") + cockpit_levers["side_shift"], -1, 1)
-	if auto_level_tilt and is_zero_approx(s.tilt) and vehicle != null:
+	if controls == "simple":
+		s.side_shift = 0.0
+	if auto_level_tilt and vehicle != null:
 		var cur_tilt: float = vehicle.get_state().tilt
 		s.tilt = clampf(-cur_tilt * AUTO_LEVEL_GAIN, -1, 1) if absf(cur_tilt) > 0.01 else 0.0
 	s.horn = Input.is_action_pressed("horn")
@@ -224,13 +230,14 @@ func _joystick() -> Dictionary:
 		return {}
 	var dev: int = pads[0]
 	var out := {}
+	var deadzone := CabSettings.joystick_deadzone
 	var ax := Input.get_joy_axis(dev, JOY_STEER_AXIS)
-	if absf(ax) > JOY_DEADZONE:
+	if absf(ax) > deadzone:
 		out["steer"] = -ax  # 왼쪽(−1) → steer +1(왼쪽 선회)
 	var t := Input.get_joy_axis(dev, JOY_THROTTLE_AXIS)
-	if t > JOY_DEADZONE:
+	if t > deadzone:
 		out["throttle"] = t
 	var b := Input.get_joy_axis(dev, JOY_BRAKE_AXIS)
-	if b > JOY_DEADZONE:
+	if b > deadzone:
 		out["brake"] = b
 	return out

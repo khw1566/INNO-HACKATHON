@@ -7,30 +7,29 @@ extends Node
 const P := preload("res://scripts/vehicle/vehicle_params.gd")
 const SEARCH_RADIUS := 3.2
 const BLADE_SAMPLES := 9
-const BLADE_LENGTH := 1.02
-const BLADE_THICK := 0.05
 
 signal load_changed(attached: bool)
 
 var body: RigidBody3D
 var fork_body: CollisionObject3D
 var fork_mount: Node3D  # 시각 리그 ForkMount(사이드시프트 포함)
-var tines: Array[Node3D] = []  # ForkTineL, ForkTineR
+var blades: Array[CollisionShape3D] = []
 
 var attached: RigidBody3D = null
 var load_id := ""
 var load_mass := 0.0
 var _rel := Transform3D.IDENTITY
 var _prev_speed := 0.0
+var _released_on_support: Array[RigidBody3D] = []
 var last_insert := [0.0, 0.0]  # 디버그: 포크별 삽입 깊이
 var last_top_gap := 0.0  # 디버그: 포크 상면 − 포켓 상단
 
 
-func setup(vehicle: RigidBody3D, forks: CollisionObject3D, mount: Node3D, tine_nodes: Array[Node3D]) -> void:
+func setup(vehicle: RigidBody3D, forks: CollisionObject3D, mount: Node3D, blade_shapes: Array[CollisionShape3D]) -> void:
 	body = vehicle
 	fork_body = forks
 	fork_mount = mount
-	tines = tine_nodes
+	blades = blade_shapes
 
 
 func is_attached() -> bool:
@@ -47,10 +46,12 @@ func load_com_local() -> Vector3:
 
 ## 매 틱(ForkBody·리그 자세 갱신 후). lift_velocity: 유압 승강 속도(1/s). speed_ms: 차량 종속도.
 func update(dt: float, lift_velocity: float, tilt: float, fork_height: float, speed_ms: float) -> void:
+	_restore_cleared_forks()
 	var decel := (_prev_speed - speed_ms) * signf(_prev_speed) / dt if dt > 0.0 else 0.0
 	_prev_speed = speed_ms
 	if is_attached():
 		attached.global_transform = fork_mount.global_transform * _rel
+		body.center_of_mass = (P.CENTER_OF_MASS * P.MASS + load_com_local() * load_mass) / body.mass
 		if lift_velocity < -0.001 and _support_below():
 			release("dropped")
 			return
@@ -83,14 +84,15 @@ func _pocket_check(pallet: RigidBody3D) -> bool:
 	var inv := pallet.global_transform.affine_inverse()
 	var pocket_top: float = float(pallet.get_meta("pocket_top", P.POCKET_TOP_DEFAULT))
 	var min_gap := INF
-	for i in tines.size():
-		var tine := tines[i]
+	for i in blades.size():
+		var blade := blades[i]
+		var size := (blade.shape as BoxShape3D).size
+		var blade_in_pallet := inv * body.global_transform * blade.transform
 		var inside := 0
 		var top_min := INF
 		for s in BLADE_SAMPLES:
-			var z := BLADE_LENGTH * (float(s) + 0.5) / BLADE_SAMPLES + 0.0
-			var top_world := tine.global_transform * Vector3(0, BLADE_THICK, z)
-			var p := inv * top_world
+			var z := size.z * ((float(s) + 0.5) / BLADE_SAMPLES - 0.5)
+			var p := blade_in_pallet * Vector3(0.0, size.y * 0.5, z)
 			if absf(p.z) > P.PALLET_HALF_DEPTH:
 				continue
 			if absf(absf(p.x) - P.POCKET_CENTER_X) > P.POCKET_HALF_W:
@@ -99,17 +101,18 @@ func _pocket_check(pallet: RigidBody3D) -> bool:
 				continue
 			inside += 1
 			top_min = minf(top_min, p.y)
-		var depth := BLADE_LENGTH * float(inside) / BLADE_SAMPLES
+		var depth := size.z * float(inside) / BLADE_SAMPLES
 		if i < 2:
 			last_insert[i] = depth
 		if depth < P.MIN_INSERT:
 			return false
 		min_gap = minf(min_gap, top_min - pocket_top)
 	last_top_gap = min_gap
-	return tines.size() >= 2 and min_gap >= -P.ATTACH_TOL
+	return blades.size() == 2 and min_gap >= -P.ATTACH_TOL
 
 
 func _attach(pallet: RigidBody3D) -> void:
+	_released_on_support.erase(pallet)
 	attached = pallet
 	load_id = str(pallet.get_meta("cargo_id", pallet.name))
 	load_mass = float(pallet.get_meta("mass_kg", pallet.mass))
@@ -126,17 +129,21 @@ func _attach(pallet: RigidBody3D) -> void:
 
 
 ## 하중을 놓는다(지지면에 내려놓음). kind: dropped. 슬롯 근처면 delivered도 발행.
-func release(kind := "dropped", impulse := Vector3.ZERO) -> void:
+func release(kind := "dropped", impulse := Vector3.ZERO, cause := "") -> void:
 	if not is_attached():
 		attached = null
 		return
 	var pallet := attached
 	var payload := _payload(kind)
+	if not cause.is_empty():
+		payload["cause"] = cause
 	attached = null
 	pallet.freeze = false
 	pallet.remove_collision_exception_with(body)
 	body.remove_collision_exception_with(pallet)
-	if fork_body:
+	if kind == "dropped":
+		_released_on_support.append(pallet)
+	else:
 		pallet.remove_collision_exception_with(fork_body)
 	pallet.linear_velocity = body.linear_velocity
 	if impulse != Vector3.ZERO:
@@ -163,15 +170,35 @@ func drop_fell(cause: String) -> void:
 		return
 	var fwd := body.global_transform.basis.z
 	var m := attached.mass
-	var payload_cause := cause
 	var pallet := attached
-	release("fell", fwd * m * 1.2 + Vector3.UP * m * 0.5)
-	# release가 kind=fell 페이로드를 이미 냈다. 원인을 추가로 남기기 위해 메타 기록.
-	pallet.set_meta("fell_cause", payload_cause)
+	release("fell", fwd * m * 1.2 + Vector3.UP * m * 0.5, cause)
+	pallet.set_meta("fell_cause", cause)
+
+
+## 하중을 놓은 직후 서스펜션이 펴져도 포크가 팔레트를 다시 들어올리지 않게 한다.
+func _restore_cleared_forks() -> void:
+	for i in range(_released_on_support.size() - 1, -1, -1):
+		var pallet := _released_on_support[i]
+		if not is_instance_valid(pallet):
+			_released_on_support.remove_at(i)
+			continue
+		var footprint := AABB(Vector3(-0.55, -0.10, -0.55), Vector3(1.10, 2.2, 1.10))
+		var overlaps := false
+		var xf := pallet.global_transform.affine_inverse() * body.global_transform
+		for blade in blades:
+			var half_size := (blade.shape as BoxShape3D).size * 0.5
+			var box := AABB(-half_size, half_size * 2.0)
+			if footprint.intersects(xf * blade.transform * box):
+				overlaps = true
+				break
+		if not overlaps:
+			pallet.remove_collision_exception_with(fork_body)
+			_released_on_support.remove_at(i)
 
 
 func _apply_mass() -> void:
 	body.mass = P.MASS + load_mass
+	body.center_of_mass = (P.CENTER_OF_MASS * P.MASS + load_com_local() * load_mass) / body.mass
 
 
 func _payload(kind: String) -> Dictionary:

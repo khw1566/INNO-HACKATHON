@@ -37,6 +37,8 @@ const RIDE_OFFSET := -0.03
 ## ENGINE_SPOOL_RATE로 늦춘다. 5.2 kN은 1.5 t 적재 상태로 10% 경사로를 오를 수 있는 값.
 const DRIVE_FORCE_MAX := 5200.0  # N, 전륜 합계
 const ENGINE_SPOOL_RATE := 0.6  # 1/s, 구동력 단계 상승 속도
+const ENGINE_IDLE_RPM := 850.0
+const ENGINE_MAX_RPM := 2600.0
 const BRAKE_FORCE_MAX := 4000.0  # N, 4륜 합계(엔진 브레이크 1.5 kN 별도)
 const ENGINE_BRAKE_FORCE := 1500.0  # N, 액셀 오프
 const ROLLING_RESIST := 0.012  # 수직력 비율

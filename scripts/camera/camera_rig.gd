@@ -1,0 +1,146 @@
+extends Node3D
+## 운전석, 추적, 자유, 고정 시점. 차량 전방은 로컬 +Z다.
+
+const MARKERS := preload("res://scripts/vehicle/vehicle_markers.gd")
+const CabSettings := preload("res://scripts/ui/cab_view_settings.gd")
+const LOOK_SPEED := 0.004
+const FOLLOW_HEIGHT := 1.35
+const DEFAULT_DISTANCE := 6.0
+const DEFAULT_PITCH := 0.30
+const FREE_SPEED := 8.0
+
+var mode := "follow"
+var _vehicle: Node3D
+var _target: Node3D
+var _eye: Node3D
+var _look := Vector2.ZERO  # 운전자 기준 yaw, pitch
+var _orbit := Vector2(0.0, DEFAULT_PITCH)
+var _free_look := Vector2.ZERO
+var _distance := DEFAULT_DISTANCE
+var _arm_length := -1.0
+var _probe := SphereShape3D.new()
+
+@onready var camera: Camera3D = $Camera3D
+
+
+func _ready() -> void:
+	_probe.radius = 0.20
+	camera.make_current()
+	camera.near = 0.06
+
+
+func setup(main: Node) -> void:
+	_vehicle = main.get_node_or_null("Forklift") as Node3D
+	if _vehicle is ForkliftController:
+		_vehicle.camera_rig = self
+	GameConfig.difficulty_changed.connect(_apply_difficulty)
+	_apply_difficulty(GameConfig.difficulty)
+
+
+func set_mode(value: String, arg: Node3D = null) -> void:
+	var previous := mode
+	match value:
+		"first_person":
+			_target = arg if arg else _vehicle
+			var visual := _target.get_node_or_null("Visual") if _target else null
+			_eye = MARKERS.require(visual, "EyePoint") if visual is Node3D else null
+			if previous != value:
+				_look = Vector2.ZERO
+		"follow", "third_person":
+			value = "follow"
+			_target = arg if arg else _vehicle
+			_arm_length = -1.0
+		"fixed":
+			_target = arg
+		"free":
+			var angles := camera.global_basis.get_euler()
+			_free_look = Vector2(angles.y, angles.x)
+			_target = null
+		_:
+			return
+	mode = value
+	_publish_view()
+	_update_view(0.0)
+
+
+func _apply_difficulty(_name: String) -> void:
+	set_mode(str(GameConfig.get_param("camera", "first_person")))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("camera_toggle") and is_instance_valid(_vehicle) and _target == _vehicle \
+			and bool(GameConfig.get_param("allow_camera_toggle", true)) and mode in ["follow", "first_person"]:
+		set_mode("follow" if mode == "first_person" else "first_person")
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0:
+		var delta: Vector2 = event.relative * LOOK_SPEED * CabSettings.mouse_sensitivity
+		match mode:
+			"first_person":
+				_look.x = clampf(_look.x - delta.x, deg_to_rad(-150), deg_to_rad(150))
+				_look.y = clampf(_look.y - delta.y, deg_to_rad(-60), deg_to_rad(40))
+				_publish_view()
+			"follow":
+				_orbit.x = wrapf(_orbit.x - delta.x, -PI, PI)
+				_orbit.y = clampf(_orbit.y + delta.y, 0.08, 1.40)
+			"free":
+				_free_look.x -= delta.x
+				_free_look.y = clampf(_free_look.y - delta.y, -1.55, 1.55)
+			_:
+				return
+		get_viewport().set_input_as_handled()
+	elif mode == "follow" and event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_distance = clampf(_distance + (-0.6 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.6), 3.0, 12.0)
+			get_viewport().set_input_as_handled()
+
+
+func _publish_view() -> void:
+	if not is_instance_valid(_vehicle) or not _vehicle is ForkliftController:
+		return
+	var in_cab := mode == "first_person" and _target == _vehicle
+	_vehicle.look_angles = _look if in_cab else Vector2.ZERO
+	_vehicle.get_node("CockpitPicker").set_cockpit_enabled(in_cab)
+	if _vehicle.visual.has_method("set_cockpit_detail_visible"):
+		_vehicle.visual.set_cockpit_detail_visible(in_cab)
+
+
+func _physics_process(dt: float) -> void:
+	if mode == "follow" and is_instance_valid(_target):
+		var pivot := _target.global_position + Vector3.UP * FOLLOW_HEIGHT
+		var offset := Basis(Vector3.UP, _heading(_target) + _orbit.x) * Vector3(0.0, sin(_orbit.y), -cos(_orbit.y))
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = _probe
+		query.transform.origin = pivot
+		query.motion = offset * _distance
+		query.collision_mask = Contracts.LAYER_WORLD | Contracts.LAYER_BUILDING
+		var safe := get_world_3d().direct_space_state.cast_motion(query)[0] * _distance
+		_arm_length = safe if _arm_length < 0.0 else minf(safe, _arm_length + 12.0 * dt)
+	_update_view(dt)
+
+
+func _update_view(dt: float) -> void:
+	if mode == "free":
+		camera.global_basis = Basis.from_euler(Vector3(_free_look.y, _free_look.x, 0.0))
+		var move := Input.get_vector("steer_left", "steer_right", "throttle", "brake")
+		camera.global_position += camera.global_basis * Vector3(move.x, 0.0, move.y) * FREE_SPEED * dt
+		return
+	if not is_instance_valid(_target):
+		return
+	match mode:
+		"first_person":
+			var origin: Vector3 = _eye.global_position if is_instance_valid(_eye) else _target.to_global(MARKERS.FALLBACK["EyePoint"])
+			var rest_pitch: float = _eye.rotation.x if is_instance_valid(_eye) else 0.0
+			var basis := _target.global_basis.orthonormalized() * Basis.from_euler(Vector3(rest_pitch + _look.y, PI + _look.x, 0.0))
+			camera.global_transform = Transform3D(basis, origin)
+		"follow":
+			var pivot := _target.global_position + Vector3.UP * FOLLOW_HEIGHT
+			var offset := Basis(Vector3.UP, _heading(_target) + _orbit.x) * Vector3(0.0, sin(_orbit.y), -cos(_orbit.y))
+			var length := _distance if _arm_length < 0.0 else maxf(0.01, _arm_length)
+			camera.global_transform = Transform3D(Basis.looking_at(-offset), pivot + offset * length)
+		"fixed":
+			camera.global_transform = _target.global_transform
+
+
+static func _heading(target: Node3D) -> float:
+	var forward := target.global_basis.z
+	return atan2(forward.x, forward.z)

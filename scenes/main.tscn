@@ -3,11 +3,17 @@
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_tbgi4"]
 [ext_resource type="PackedScene" path="res://scenes/factory_map.tscn" id="2_tefeu"]
 [ext_resource type="Script" path="res://scripts/map/factory_map.gd" id="3_o6xl0"]
-[ext_resource type="PackedScene" path="res://assets/forklift_placeholder/forklift_placeholder.tscn" id="4_tipki"]
-[ext_resource type="Script" path="res://assets/forklift_placeholder/forklift_placeholder.gd" id="5_85g3d"]
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_choun"]
-size = Vector3(1.1, 1.2, 2.4)
+[ext_resource type="PackedScene" path="res://scenes/forklift_vehicle.tscn" id="4_tipki"]
+[ext_resource type="Script" path="res://scripts/camera/camera_rig.gd" id="5_85g3d"]
+[ext_resource type="PackedScene" path="res://assets/forklift/forklift.tscn" id="6_real"]
+[ext_resource type="Script" path="res://scripts/ui/hud.gd" id="a4_hud"]
+[ext_resource type="Script" path="res://scripts/npc/npc_spawner.gd" id="a3_spawner"]
+[ext_resource type="Script" path="res://scripts/hazard/hazard_director.gd" id="a3_hazards"]
+[ext_resource type="Script" path="res://scripts/replay/recorder.gd" id="a5_recorder"]
+[ext_resource type="Script" path="res://scripts/mission/shift.gd" id="a6_shift"]
+[ext_resource type="Script" path="res://scripts/perf/perf_governor.gd" id="a5_quality"]
+[ext_resource type="Script" path="res://scripts/perf/perf_overlay.gd" id="a5_overlay"]
+[ext_resource type="Script" path="res://scripts/core/gameplay_sounds.gd" id="gameplay_sounds"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ya4ey"]
 sky_top_color = Color(0.44705883, 0.63529414, 0.80784315, 1)
@@ -41,38 +47,47 @@ script = ExtResource("1_tbgi4")
 [node name="FactoryMap" type="Node3D" parent="World" unique_id=1902136197 instance=ExtResource("2_tefeu")]
 script = ExtResource("3_o6xl0")
 
-[node name="Forklift" type="RigidBody3D" parent="." unique_id=1838260713 groups=["forklift"]]
-collision_layer = 2
-collision_mask = 345
-mass = 2600.0
-freeze = true
-freeze_mode = 1
-
-[node name="Col_Chassis" type="CollisionShape3D" parent="Forklift" unique_id=136151316]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, -0.8)
-shape = SubResource("BoxShape3D_choun")
-
-[node name="Visual" type="Node3D" parent="Forklift" unique_id=1426798005 instance=ExtResource("4_tipki")]
-script = ExtResource("5_85g3d")
+[node name="Forklift" parent="." unique_id=1838260713 instance=ExtResource("4_tipki")]
+visual_scene = ExtResource("6_real")
+visual_lift_min = 0.03
 
 [node name="Npcs" type="Node3D" parent="." unique_id=353029486]
+script = ExtResource("a3_spawner")
 
 [node name="Directors" type="Node" parent="." unique_id=547497125]
 
 [node name="HazardDirector" type="Node" parent="Directors" unique_id=1891227480]
+script = ExtResource("a3_hazards")
+auto_start = false
 
 [node name="Shift" type="Node" parent="Directors" unique_id=608103830]
+script = ExtResource("a6_shift")
 
 [node name="Recorder" type="Node" parent="Directors" unique_id=1685565126]
+script = ExtResource("a5_recorder")
+auto_shift = false
 
 [node name="CameraRig" type="Node3D" parent="." unique_id=1786233743]
+script = ExtResource("5_85g3d")
 
 [node name="Camera3D" type="Camera3D" parent="CameraRig" unique_id=1200204759]
-transform = Transform3D(0.8047241, -0.17236564, 0.56807494, 0, 0.9569206, 0.29034945, -0.5936489, -0.2336512, 0.77005714, 4.5, 3.2, 5.5)
 current = true
 fov = 60.0
 
 [node name="Hud" type="CanvasLayer" parent="." unique_id=1801153902]
+script = ExtResource("a4_hud")
+
+[node name="GameplaySounds" type="Node" parent="."]
+script = ExtResource("gameplay_sounds")
+
+[node name="Alarm" type="AudioStreamPlayer" parent="GameplaySounds"]
+bus = &"Alarm"
+
+[node name="Impact" type="AudioStreamPlayer" parent="GameplaySounds"]
+bus = &"Effects"
+
+[node name="Delivery" type="AudioStreamPlayer" parent="GameplaySounds"]
+bus = &"Effects"
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=1336680072]
 transform = Transform3D(0.81915206, 0.45198438, -0.35312894, 0, 0.6156615, 0.7880107, 0.57357645, -0.6455006, 0.5043204, 0, 0, 0)
@@ -82,3 +97,9 @@ shadow_enabled = true
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=447333709]
 environment = SubResource("Environment_trceg")
+
+[node name="PerfGovernor" type="Node" parent="."]
+script = ExtResource("a5_quality")
+
+[node name="PerfOverlay" type="CanvasLayer" parent="."]
+script = ExtResource("a5_overlay")

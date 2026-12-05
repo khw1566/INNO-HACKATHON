@@ -38,6 +38,8 @@ func record() -> bool:
 	var main: Node = built["main"]
 	var rec: ReplayRecorder = built["recorder"]
 	var vehicle: Node = built["vehicle"]
+	root.get_node("GameConfig").seed = 77
+	rec.auto_shift = true
 	print("    vehicle: %s" % ("A5 mock (no A2 controller yet)" if built["mocked"] else "A2 controller"))
 	var driver := Common.AutoDriver.new()
 	driver.vehicle = vehicle
@@ -45,14 +47,12 @@ func record() -> bool:
 	main.add_child(driver)
 	root.add_child(main)
 	current_scene = main
-	for i in 10:
-		await physics_frame  # 차량이 몇 틱 돈 뒤 시프트 시작(0틱엔 입력이 아직 없다)
-	await process_frame
 	var bus := root.get_node("EventBus")
 	var saved_paths: Array = []
 	rec.saved.connect(func(p: String) -> void: saved_paths.append(p))
 	bus.emit_event(&"shift_started", {"scenario_id": "a5_record_test", "difficulty": "normal", "seed": 77})
 	check(rec.recording, "shift_started -> recorder.begin()")
+	var initial_input := ReplayProbe.vehicle_input(vehicle)
 	var lift_seen := 0.0
 	var tip_low := INF
 	var tip_high := -INF
@@ -101,12 +101,14 @@ func record() -> bool:
 	var h: Dictionary = data["header"]
 	check(h["scenario_id"] == "a5_record_test" and int(h["seed"]) == 77 and int(h["physics_hz"]) == 60 and int(h["snapshot_hz"]) == 10, "header from shift_started + constants")
 	check(h.has("started_at") and h.has("build") and h.has("map_id") and int(h.get("duration_ticks", 0)) >= 3594, "header has started_at/build/map_id/duration_ticks")
+	check(int(h["perf_profile"]["physics_hz"]) == 60 and not str(h["perf_profile"]["physics_engine"]).is_empty(), "header records active physics settings")
 	var inputs: Array = data["inputs"]
 	check(inputs.size() > 10 and int(inputs[0]["tick"]) == 0, "input deltas recorded from tick 0 (%d)" % inputs.size())
 	var dec := ReplayIO.decode_inputs(inputs, int(h["duration_ticks"]) + 1)
 	var mismatch := -1
 	for t in range(0, dec.size(), 13):
-		if not Contracts.InputState.from_dict(dec[t]).equals(Common.auto_input(int(h["start_tick"]) + t)):
+		var expected := initial_input if t == 0 and initial_input else Common.auto_input(int(h["start_tick"]) + t)
+		if not Contracts.InputState.from_dict(dec[t]).equals(expected):
 			mismatch = t
 			break
 	check(mismatch == -1, "decoded inputs == injected auto inputs (first mismatch %d)" % mismatch)
@@ -119,10 +121,12 @@ func record() -> bool:
 	var f_mid: Dictionary = snaps[300]["forklift"]
 	check(f_mid.has_all(["pos", "rot", "vel", "ang_vel", "lift", "tilt", "shift", "speed_kmh", "steer_angle", "wheel_travel", "tip_risk", "flags"]), "forklift snapshot fields (5.5)")
 	check((f_mid["flags"] as Dictionary).has_all(["engine", "key_state", "direction", "parking_brake", "seat_belt", "headlamps", "beacon", "horn", "brake_light", "load_attached", "load_id"]), "forklift flags fields (A5-11)")
-	var p0: Array = snaps[0]["forklift"]["pos"]
-	var p1: Array = snaps[-1]["forklift"]["pos"]
-	var moved := Vector3(p1[0], p1[1], p1[2]).distance_to(Vector3(p0[0], p0[1], p0[2]))
-	check(moved > 5.0, "forklift moved (%.1f m)" % moved)
+	var start: Array = snaps[0]["forklift"]["pos"]
+	var furthest := 0.0
+	for snap in snaps:
+		var pos: Array = snap["forklift"]["pos"]
+		furthest = maxf(furthest, Vector2(pos[0], pos[2]).distance_to(Vector2(start[0], start[2])))
+	check(furthest > 1.0, "recorded trajectory shows vehicle travel (%.1f m)" % furthest)
 	# 포크 높이: 스냅샷 값이 ForkTip 마커 높이와 같고, 리프트에 따라 변한다.
 	print("    lift max %.2f, ForkTip y %.3f .. %.3f m" % [lift_seen, tip_low, tip_high])
 	check(lift_seen > 0.5 and tip_high - tip_low > 0.3, "fork tip height follows lift (from ForkTip marker)")

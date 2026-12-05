@@ -126,6 +126,7 @@ func check_file_round_trip() -> void:
 	var tampered: Dictionary = back.duplicate(true)
 	tampered["snapshots"][50]["forklift"]["pos"][0] = float(tampered["snapshots"][50]["forklift"]["pos"][0]) + 0.05
 	check(ReplayChecksum.compute(tampered["snapshots"][50]) != tampered["snapshots"][50]["checksum"], "tampered snapshot detected by checksum")
+	check(not io.validate(tampered) and io.error.contains("체크섬"), "normal validation rejects tampered snapshot")
 	sections_done += 1
 
 
@@ -158,13 +159,21 @@ func check_prune() -> void:
 		var f := FileAccess.open(dir.path_join("2026010%d_%06d_x_normal.json" % [1, i]), FileAccess.WRITE)
 		f.store_string("{}")
 		f.close()
+	var oldest_sidecar := dir.path_join("20260101_000000_x_normal.report.json")
+	var newest_sidecar := dir.path_join("20260101_000022_x_normal.feedback.json")
+	for path: String in [oldest_sidecar, newest_sidecar]:
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_string("{}")
+		f.close()
 	var removed := ReplayIO.prune(dir, 20)
 	var left := 0
 	for n in DirAccess.get_files_at(dir):
-		if n.ends_with(".json"):
+		if n.ends_with(".json") and not n.ends_with(".feedback.json") and not n.ends_with(".report.json"):
 			left += 1
 	check(removed == 3 and left == 20, "prune keeps newest 20 (removed %d, left %d)" % [removed, left])
 	check(not FileAccess.file_exists(dir.path_join("20260101_000000_x_normal.json")), "prune removed oldest")
+	check(not FileAccess.file_exists(oldest_sidecar) and FileAccess.file_exists(newest_sidecar),
+		"prune keeps sidecars with their recordings")
 	check(ReplayIO.make_path("free_drive", "hard").begins_with("user://replays/") and ReplayIO.make_path("free_drive", "hard").ends_with("_free_drive_hard.json"), "make_path format")
 	sections_done += 1
 

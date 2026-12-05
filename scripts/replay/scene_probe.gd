@@ -15,8 +15,8 @@ static func sim_tick() -> int:
 	return int(clock.get("tick")) if clock else 0
 
 
-static func find_vehicle(tree: SceneTree) -> Node:
-	return tree.get_first_node_in_group(Contracts.GROUP_FORKLIFT) if tree else null
+static func find_vehicle(tree: SceneTree, scene_root: Node = null) -> Node:
+	return _first_in_group(tree, Contracts.GROUP_FORKLIFT, scene_root)
 
 
 ## 포크 끝 마커(5.3 ForkTip). 높이는 항상 이 마커에서 읽는다.
@@ -24,11 +24,7 @@ static func fork_tip(vehicle: Node) -> Node3D:
 	if vehicle == null:
 		return null
 	var visual := vehicle.get_node_or_null("Visual")
-	if visual and visual.has_method("socket"):
-		var s: Node3D = visual.call("socket", "", "ForkTip")
-		if s:
-			return s
-	return vehicle.find_child("ForkTip", true, false) as Node3D
+	return VehicleMarkers.find(visual if visual else vehicle, "ForkTip")
 
 
 static func vehicle_state(vehicle: Node) -> Contracts.VehicleState:
@@ -78,6 +74,7 @@ static func forklift_snapshot(s: Contracts.VehicleState) -> Dictionary:
 		"flags": {"engine": s.engine_running, "key_state": s.key_state, "direction": s.direction,
 			"parking_brake": s.parking_brake, "seated": s.seated, "seat_belt": s.seat_belt,
 			"headlamps": s.headlamps, "beacon": s.beacon, "horn": s.horn, "brake_light": s.brake_light,
+			"looking_back": s.looking_back,
 			"load_attached": s.load_attached, "load_id": s.load_id, "interlock": s.interlock_reason},
 	}
 
@@ -113,6 +110,7 @@ static func state_from_snapshot(f: Dictionary, tick := 0) -> Contracts.VehicleSt
 	s.beacon = bool(fl.get("beacon", false))
 	s.horn = bool(fl.get("horn", false))
 	s.brake_light = bool(fl.get("brake_light", false))
+	s.looking_back = bool(fl.get("looking_back", false))
 	s.load_attached = bool(fl.get("load_attached", false))
 	s.load_id = str(fl.get("load_id", ""))
 	s.interlock_reason = str(fl.get("interlock", ""))
@@ -123,11 +121,13 @@ static func state_from_snapshot(f: Dictionary, tick := 0) -> Contracts.VehicleSt
 static func apply_vehicle(vehicle: Node, f: Dictionary, input: Contracts.InputState, time := 0.0) -> void:
 	if vehicle == null:
 		return
+	var visual := vehicle.get_node_or_null("Visual")
 	if vehicle.has_method("apply_snapshot"):
 		var d := f.duplicate()
 		if input:
 			d["input"] = input.to_dict()
 		vehicle.call("apply_snapshot", d)
+		_apply_visual_input(visual, input, f, time)
 		return
 	var s := state_from_snapshot(f)
 	if vehicle is RigidBody3D:
@@ -138,7 +138,6 @@ static func apply_vehicle(vehicle: Node, f: Dictionary, input: Contracts.InputSt
 			rb.freeze = true
 	if vehicle is Node3D:
 		(vehicle as Node3D).global_transform = s.transform
-	var visual := vehicle.get_node_or_null("Visual")
 	if visual == null:
 		return
 	if visual.has_method("pose_mechanisms"):
@@ -146,8 +145,16 @@ static func apply_vehicle(vehicle: Node, f: Dictionary, input: Contracts.InputSt
 	var steer := input.steer if input else 0.0
 	if visual.has_method("pose_wheels"):
 		visual.call("pose_wheels", steer, s.wheel_travel)
+	_apply_visual_input(visual, input, f, time)
+
+
+static func _apply_visual_input(visual: Node, input: Contracts.InputState, snapshot: Dictionary, time: float) -> void:
+	if visual == null:
+		return
 	if visual.has_method("pose_lights"):
-		visual.call("pose_lights", s.headlamps, 1.0 if s.brake_light else 0.0, s.beacon, time)
+		var flags: Dictionary = snapshot.get("flags", {})
+		visual.call("pose_lights", bool(flags.get("headlamps", false)), float(bool(flags.get("brake_light", false))),
+			bool(flags.get("beacon", false)), time)
 	if input and visual.has_method("pose_controls"):
 		visual.call("pose_controls", input.steer, input.throttle, input.service_brake, input.key_state,
 			input.direction, input.parking_brake, input.lift, input.tilt, input.side_shift, input.horn)
@@ -163,8 +170,19 @@ static func set_vehicle_frozen(vehicle: Node, frozen: bool) -> void:
 		(vehicle as RigidBody3D).freeze = frozen
 
 
-static func find_npc_spawner(tree: SceneTree) -> Node:
-	return tree.get_first_node_in_group(GROUP_NPC_SPAWNER) if tree else null
+static func find_npc_spawner(tree: SceneTree, scene_root: Node = null) -> Node:
+	return _first_in_group(tree, GROUP_NPC_SPAWNER, scene_root)
+
+
+static func _first_in_group(tree: SceneTree, group: StringName, scene_root: Node) -> Node:
+	if tree == null:
+		return null
+	if scene_root == null:
+		return tree.get_first_node_in_group(group)
+	for node in tree.get_nodes_in_group(group):
+		if node == scene_root or scene_root.is_ancestor_of(node):
+			return node
+	return null
 
 
 ## NPC 스냅샷 배열. 스포너 API가 있으면 그대로, 없으면 그룹 npc 노드에서.
@@ -185,14 +203,15 @@ static func npc_snapshot(tree: SceneTree) -> Array:
 	return out
 
 
-static func apply_npcs(tree: SceneTree, npcs: Array) -> void:
-	var spawner := find_npc_spawner(tree)
+static func apply_npcs(tree: SceneTree, npcs: Array, scene_root: Node = null) -> void:
+	var spawner := find_npc_spawner(tree, scene_root)
 	if spawner and spawner.has_method("apply_snapshot"):
 		spawner.call("apply_snapshot", npcs)
 		return
 	var by_id := {}
 	for n in tree.get_nodes_in_group(Contracts.GROUP_NPC):
-		by_id[str(n.get_meta("npc_id", n.name))] = n
+		if scene_root == null or scene_root.is_ancestor_of(n):
+			by_id[str(n.get_meta("npc_id", n.name))] = n
 	for e in npcs:
 		var n: Node3D = by_id.get(str(e.get("id", ""))) as Node3D
 		if n == null:
@@ -220,10 +239,18 @@ static func cargo_snapshot(tree: SceneTree, s: Contracts.VehicleState) -> Array:
 	return out
 
 
-static func apply_cargo(tree: SceneTree, cargo: Array, frozen := true) -> void:
+static func apply_cargo(tree: SceneTree, cargo: Array, frozen := true, scene_root: Node = null) -> void:
 	var by_id := {}
+	var visible_ids := {}
+	if scene_root:
+		for entry in cargo:
+			visible_ids[str(entry.get("id", ""))] = true
 	for n in tree.get_nodes_in_group(Contracts.GROUP_CARGO):
-		by_id[cargo_id(n)] = n
+		if scene_root == null or scene_root.is_ancestor_of(n):
+			var id := cargo_id(n)
+			by_id[id] = n
+			if scene_root and n is Node3D:
+				(n as Node3D).visible = visible_ids.has(id)
 	for e in cargo:
 		var n: Node3D = by_id.get(str(e.get("id", ""))) as Node3D
 		if n == null:

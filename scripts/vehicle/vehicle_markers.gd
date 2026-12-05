@@ -15,17 +15,16 @@ const FALLBACK := {
 
 ## 리그 하위 노드 이름(마커 외 자세 노드). 외부 리그와 플레이스홀더 모두 이 이름을 쓴다.
 const POSE_NODES := ["ForkMount", "Carriage", "OuterMast", "InnerMast", "ForkTineL", "ForkTineR"]
+const ALIASES := {"EyePoint": "DriverView", "ForkTineL": "ForkL", "ForkTineR": "ForkR"}
 
 
-## visual에서 node_name을 찾는다. socket()이 있으면 그것을 쓴다.
+## 두 리그의 마커 이름을 같은 API로 찾는다.
 static func find(visual: Node, node_name: String) -> Node3D:
 	if visual == null:
 		return null
-	var n: Node3D = null
-	if visual.has_method("socket"):
-		n = visual.call("socket", "", node_name) as Node3D
-	if n == null:
-		n = visual.find_child(node_name, true, false) as Node3D
+	var n := visual.find_child(node_name, true, false) as Node3D
+	if n == null and ALIASES.has(node_name):
+		n = visual.find_child(ALIASES[node_name], true, false) as Node3D
 	return n
 
 

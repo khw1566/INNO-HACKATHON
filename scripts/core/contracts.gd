@@ -142,6 +142,7 @@ class VehicleState:
 	var tip_risk: float = 0.0  # 0..1, 1 이상 전도
 	var lateral_accel: float = 0.0  # m/s²
 	var engine_running: bool = false
+	var engine_rpm: float = 0.0  # 시동이 꺼지면 0
 	var key_state: int = 0
 	var direction: int = 0
 	var parking_brake: bool = true
@@ -152,11 +153,12 @@ class VehicleState:
 	var beacon: bool = false
 	var horn: bool = false
 	var brake_light: bool = false
+	var looking_back: bool = false
 
 	const SCALAR_FIELDS := ["tick", "speed_kmh", "steer_angle", "wheel_travel", "lift", "tilt", "side_shift",
 		"fork_tip_height", "load_attached", "load_id", "load_mass", "tip_risk", "lateral_accel",
-		"engine_running", "key_state", "direction", "parking_brake", "seated", "seat_belt",
-		"interlock_reason", "headlamps", "beacon", "horn", "brake_light"]
+		"engine_running", "engine_rpm", "key_state", "direction", "parking_brake", "seated", "seat_belt",
+		"interlock_reason", "headlamps", "beacon", "horn", "brake_light", "looking_back"]
 
 	## 벡터는 배열, transform은 pos + rot(쿼터니언 x,y,z,w).
 	func to_dict() -> Dictionary:

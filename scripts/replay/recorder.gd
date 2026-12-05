@@ -78,6 +78,8 @@ func begin(extra: Dictionary = {}) -> void:
 	chain_checksum = ReplayChecksum.EMPTY_CHAIN
 	_prev_input = null
 	max_frame_usec = 0
+	last_frame_usec = 0
+	last_error = ""
 	recording = true
 	_last_tick = start_tick
 	_sample(start_tick)
@@ -95,6 +97,9 @@ func abort() -> void:
 func finish() -> String:
 	if not recording:
 		return ""
+	var rel := _last_tick - start_tick
+	if rel > int(snapshots[-1]["tick"]):
+		snapshots.append(build_snapshot(get_tree(), _vehicle, rel, false))
 	recording = false
 	var path := ReplayIO.make_path(str(header.get("scenario_id", "free")), str(header.get("difficulty", "normal")), replay_dir)
 	var io := ReplayIO.new()
@@ -115,6 +120,11 @@ func finish() -> String:
 func document() -> Dictionary:
 	_seal()
 	var h := header.duplicate(true)
+	var cargo_types: Dictionary = {}
+	for cargo: Node in get_tree().get_nodes_in_group(Contracts.GROUP_CARGO):
+		if cargo.has_meta("cargo_type"):
+			cargo_types[ReplayProbe.cargo_id(cargo)] = str(cargo.get_meta("cargo_type"))
+	h["cargo_types"] = cargo_types
 	var last_tick: int = int(snapshots[-1]["tick"]) if not snapshots.is_empty() else 0
 	h["duration_ticks"] = last_tick
 	h["ended_at"] = Time.get_datetime_string_from_system(true) + "Z"
@@ -220,7 +230,7 @@ func _on_shift_ended(_e: Dictionary) -> void:
 
 func _default_header() -> Dictionary:
 	var gc := get_node_or_null("/root/GameConfig")
-	var perf := {}
+	var perf := physics_profile()
 	var gov := get_tree().get_first_node_in_group(GROUP_PERF)
 	if gov and gov.has_method("physics_profile"):
 		perf = gov.call("physics_profile")
@@ -235,4 +245,12 @@ func _default_header() -> Dictionary:
 		"snapshot_hz": Contracts.SNAPSHOT_HZ,
 		"started_at": Time.get_datetime_string_from_system(true) + "Z",
 		"perf_profile": perf,
+	}
+
+
+static func physics_profile() -> Dictionary:
+	return {
+		"physics_hz": Engine.physics_ticks_per_second,
+		"physics_engine": str(ProjectSettings.get_setting("physics/3d/physics_engine", "")),
+		"jolt_penetration_slop": ProjectSettings.get_setting("physics/jolt_physics_3d/simulation/penetration_slop", 0.02),
 	}

@@ -1,0 +1,57 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/lobby_drive.gd" id="1_drive"]
+[ext_resource type="PackedScene" path="res://scenes/factory_map.tscn" id="2_map"]
+[ext_resource type="PackedScene" path="res://assets/forklift/forklift.tscn" id="3_forklift"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
+sky_top_color = Color(0.22, 0.35, 0.47, 1)
+sky_horizon_color = Color(0.57, 0.66, 0.71, 1)
+ground_horizon_color = Color(0.47, 0.47, 0.42, 1)
+ground_bottom_color = Color(0.23, 0.26, 0.27, 1)
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMaterial")
+
+[sub_resource type="Environment" id="Environment"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_color = Color(0.63, 0.73, 0.83, 1)
+ambient_light_sky_contribution = 0.45
+ambient_light_energy = 0.64
+tonemap_mode = 2
+
+[node name="LobbyDrive" type="SubViewportContainer"]
+mouse_filter = 2
+stretch = true
+
+[node name="PreviewViewport" type="SubViewport" parent="."]
+own_world_3d = true
+gui_disable_input = true
+scaling_3d_scale = 0.8
+msaa_3d = 1
+render_target_update_mode = 2
+
+[node name="Drive" type="Node3D" parent="PreviewViewport"]
+script = ExtResource("1_drive")
+
+[node name="FactoryMap" parent="PreviewViewport/Drive" instance=ExtResource("2_map")]
+auto_spawn_cargo = false
+
+[node name="Forklift" parent="PreviewViewport/Drive" instance=ExtResource("3_forklift")]
+
+[node name="Camera3D" type="Camera3D" parent="PreviewViewport/Drive"]
+current = true
+fov = 45.0
+far = 160.0
+
+[node name="PreviewSun" type="DirectionalLight3D" parent="PreviewViewport/Drive"]
+rotation_degrees = Vector3(-37, -55, 0)
+light_color = Color(1, 0.89, 0.72, 1)
+light_energy = 1.12
+shadow_enabled = true
+directional_shadow_max_distance = 42.0
+
+[node name="PreviewEnvironment" type="WorldEnvironment" parent="PreviewViewport/Drive"]
+environment = SubResource("Environment")

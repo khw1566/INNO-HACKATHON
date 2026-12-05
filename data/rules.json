@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "difficulty_multiplier": {"easy": 0.5, "normal": 1.0, "hard": 1.5},
+  "score": {"start": 100, "critical": 20, "warn": 6, "info": 2, "bonus_delivery": 2, "bonus_clean_hazard": 3},
+  "grades": [[95, "S"], [85, "A"], [70, "B"], [50, "C"], [0, "D"]],
+  "rules": {
+    "R01": {"title": "보행자 충돌", "severity": "critical"},
+    "R02": {"title": "보행자 근접 통과", "severity": "warn", "distance_m": 1.5, "speed_kmh": 3.0, "horn_window_s": 3.0},
+    "R03": {"title": "전도 위험", "severity": "warn", "tip_risk_warn": 0.8},
+    "R04": {"title": "급조작", "severity": "warn", "lateral_accel": 2.5, "raised_fork_m": 0.5, "raised_speed_kmh": 5.0},
+    "R05": {"title": "운전 중 휴대폰 사용", "severity": "critical", "move_speed_kmh": 0.5, "call_s": 10},
+    "R06": {"title": "돌발 접근 대처 지연", "severity": "warn", "stop_within_s": 3.0, "distance_m": 6.0, "stop_speed_kmh": 0.3},
+    "R07": {"title": "야간 조명 미점등", "severity": "warn", "night_factor": 0.5, "grace_s": 10},
+    "R08": {"title": "기본 안전 수칙", "severity": "warn", "warehouse_speed_kmh": 10, "yard_speed_kmh": 12, "reverse_horn_window_s": 2.0},
+    "R09": {"title": "주차 절차 미준수", "severity": "info", "fork_lowered_m": 0.05},
+    "R10": {"title": "화물 취급 부주의", "severity": "warn", "rack_impulse": 800, "overload_kg": 1500}
+  }
+}

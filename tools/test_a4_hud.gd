@@ -3,9 +3,6 @@ extends SceneTree
 ## 계기 값(포크 높이는 ForkTip 기준), 휴대폰 받기/무시 이벤트, 위반 알림·비네트 분기를 확인한다.
 ## godot --headless --path game --fixed-fps 60 --script res://tools/test_a4_hud.gd
 
-const HudScript := preload("res://scripts/ui/hud.gd")
-const MockVehicle := preload("res://scripts/ui/mock_vehicle.gd")
-
 ## 문서 4.2 표 그대로(peek/idle은 기본 상태에서의 기대값으로 풀어 씀).
 const EXPECT := {
 	"easy": {"shift_panel": true, "mission_card": true, "minimap": true, "minimap_npcs": true, "equipment": true,
@@ -34,6 +31,8 @@ func _initialize() -> void:
 func run() -> void:
 	print("[test_a4_hud]")
 	var gc := root.get_node("GameConfig")
+	var MockVehicle := load("res://scripts/ui/mock_vehicle.gd") as Script
+	var HudScript := load("res://scripts/ui/hud.gd") as Script
 	var vehicle: Node3D = MockVehicle.new()
 	root.add_child(vehicle)
 	var hud: CanvasLayer = HudScript.new()

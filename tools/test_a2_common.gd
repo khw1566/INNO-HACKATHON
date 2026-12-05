@@ -23,7 +23,7 @@ func check(ok: bool, what: String) -> void:
 
 
 ## 60×60 m 바닥(레이어 1+7)과 차량. 차량은 xf 위치(앞액슬 지면점).
-func setup_world(xf := Transform3D.IDENTITY) -> void:
+func setup_world(xf := Transform3D.IDENTITY, real_rig := false, floor_enabled := true) -> void:
 	world = Node3D.new()
 	world.name = "TestWorld"
 	tree.root.add_child(world)
@@ -38,10 +38,17 @@ func setup_world(xf := Transform3D.IDENTITY) -> void:
 	cs.shape = box
 	cs.position = Vector3(0, -0.1, 0)
 	floor_body.add_child(cs)
-	world.add_child(floor_body)
+	if floor_enabled:
+		world.add_child(floor_body)
+	else:
+		floor_body.free()
 	vehicle = (load(VEHICLE) as PackedScene).instantiate()
+	if real_rig:
+		vehicle.visual_scene = load("res://assets/forklift/forklift.tscn")
+		vehicle.visual_lift_min = 0.03
 	vehicle.transform = xf
 	world.add_child(vehicle)
+	input = Contracts.InputState.new()
 	vehicle.set_input_override(input)
 
 

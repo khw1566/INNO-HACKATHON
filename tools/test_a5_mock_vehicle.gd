@@ -44,7 +44,7 @@ func set_frozen(b: bool) -> void:
 
 static func auto_input(tick: int) -> Contracts.InputState:
 	var s := Contracts.InputState.new()
-	s.key_state = Contracts.KEY_ON
+	s.key_state = Contracts.KEY_START if tick < 10 else Contracts.KEY_ON
 	s.seat_belt = true
 	s.direction = Contracts.DIR_FORWARD if tick >= 30 else Contracts.DIR_NEUTRAL
 	s.parking_brake = tick < 30

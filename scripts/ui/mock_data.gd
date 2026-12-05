@@ -3,6 +3,7 @@ extends RefCounted
 ## A6 data/samples/report_sample.json이 있으면 load_report_sample()이 그것을 우선한다.
 
 const REPORT_SAMPLE := "res://data/samples/report_sample.json"
+const FeedbackTemplates := preload("res://scripts/feedback/feedback_templates.gd")
 
 
 ## A6 합성 보고서가 있으면 그것, 없으면 내장 목업.
@@ -57,23 +58,22 @@ static func feedback(rep: Dictionary) -> Dictionary:
 			continue
 		improvements.append({"rule_id": v.get("rule_id", ""), "tick": int(v.get("tick", 0)), "advice": advice_for(str(v.get("rule_id", "")))})
 	var score := int(rep.get("score", 0))
-	var summary := "전반적으로 안전 절차를 잘 지켰습니다." if score >= 85 else ("기본 운반은 해냈지만 사람 주변과 급조작에서 위험한 순간이 있었습니다." if score >= 60 else "사고로 이어질 수 있는 위반이 여러 번 있었습니다. 속도와 주변 확인부터 다시 연습하세요.")
-	return {"ok": true, "offline": true, "summary": summary + " 아래 개선점을 리플레이에서 확인해 보세요.",
-		"strengths": ["배정된 화물 대부분을 목적지까지 운반했습니다."],
-		"improvements": improvements, "next_tip": "사람이 보이면 먼저 멈추고 경적을 울린 뒤 지나가길 기다리세요."}
+	var summary := "훈련 점수는 %d점입니다." % score
+	if not improvements.is_empty():
+		summary += " 기록된 위반과 개선점을 리플레이에서 확인하세요."
+	var strengths: Array[String] = []
+	var metrics: Dictionary = rep.get("metrics", {})
+	var delivered := int(metrics.get("loads_delivered", 0))
+	var assigned := int(metrics.get("loads_total", 0))
+	if delivered > 0 and assigned > 0:
+		strengths.append("배정된 화물 %d개 중 %d개를 운반했습니다." % [assigned, delivered])
+	var next_tip := str(improvements[0].advice) if not improvements.is_empty() else ""
+	return {"ok": true, "offline": true, "summary": summary, "strengths": strengths,
+		"improvements": improvements, "next_tip": next_tip}
 
 
 static func advice_for(rule_id: String) -> String:
-	match rule_id:
-		"R01", "R02": return "보행자 통로 근처에서는 3 km/h 이하로 서행하고, 사람이 보이면 경적을 울린 뒤 멈추세요."
-		"R03", "R04": return "포크를 바닥 가까이 내린 상태로 이동하고, 선회 전에는 충분히 감속하세요."
-		"R05": return "운전 중 전화는 받지 말고, 차를 세우고 주차 브레이크를 건 뒤 확인하세요."
-		"R06": return "돌발 접근자가 보이면 즉시 정지하고 경적으로 존재를 알리세요."
-		"R07": return "야간에는 출발 전에 전조등과 경광등을 켜세요."
-		"R08": return "출발 전 안전벨트를 매고, 창고 안에서는 10 km/h 이하로 주행하세요."
-		"R09": return "하차 전 포크를 내리고 주차 브레이크를 건 뒤 시동을 끄세요."
-		"R10": return "화물을 올리기 전 포크 깊이와 중심을 확인하고 천천히 들어 올리세요."
-	return "위반 지점을 리플레이로 다시 확인하세요."
+	return FeedbackTemplates.advice_for(rule_id)
 
 
 ## A6 Shift.get_hud_data()와 같은 키. t초에 따라 값이 바뀐다.
@@ -97,3 +97,52 @@ static func minimap_zones() -> Array[Dictionary]:
 		{"zone_id": "toilet", "rect": Rect2(-10, 15, 5, 5), "color": Color("#8c7f8e")},
 		{"zone_id": "pedestrian_walk", "rect": Rect2(-19, -6, 40, 2.5), "color": Color("#c9b25a")},
 	]
+
+
+static func replay(rep: Dictionary) -> Dictionary:
+	var duration := maxf(8.0, float(rep.get("metrics", {}).get("duration_s", 0.0)))
+	var events: Array = []
+	for violation: Dictionary in rep.get("violations", []):
+		var event := violation.duplicate()
+		event["signal"] = "violation"
+		events.append(event)
+		duration = maxf(duration, float(event.get("tick", 0)) / Contracts.PHYSICS_HZ)
+	for hazard: Dictionary in rep.get("hazards", []):
+		events.append({
+			"signal": "hazard_started", "tick": roundi(float(hazard.get("t", 0)) * Contracts.PHYSICS_HZ),
+			"title": str(hazard.get("type", "")),
+		})
+	var snapshots: Array = []
+	var inputs: Array = []
+	var last_tick := ceili(duration * Contracts.PHYSICS_HZ)
+	var step := Contracts.PHYSICS_HZ / 2
+	for index in range(ceili(float(last_tick) / step) + 1):
+		var tick := mini(index * step, last_tick)
+		var t := float(tick) / Contracts.PHYSICS_HZ
+		var phase := t * 0.12
+		var state := Contracts.VehicleState.new()
+		state.transform = Transform3D(Basis(Vector3.UP, atan2(12.0 * cos(phase), -8.0 * sin(phase))),
+			Vector3(12.0 * sin(phase), 0.0, 8.0 * cos(phase)))
+		state.speed_kmh = (Vector2(12.0 * cos(phase), 8.0 * sin(phase))).length() * 0.12 * 3.6
+		state.lift = (1.0 + sin(t * 0.24)) * 0.18
+		state.fork_tip_height = 0.12 + state.lift * 2.2
+		state.tip_risk = 0.2 + 0.6 * pow(maxf(0.0, sin(t * 0.087)), 6.0)
+		state.wheel_travel = t * 1.2
+		state.engine_running = true
+		var input := Contracts.InputState.new()
+		input.steer = sin(phase) * 0.35
+		input.throttle = 0.42 + 0.14 * cos(phase)
+		input.service_brake = maxf(0.0, -cos(phase) * 0.31)
+		input.lift = cos(t * 0.24) * 0.24
+		input.direction = 1
+		input.seat_belt = true
+		input.key_state = 1
+		inputs.append({"tick": tick, "in": input.to_dict()})
+		snapshots.append({"tick": tick, "forklift": ReplayProbe.forklift_snapshot(state)})
+	return {
+		"schema": Contracts.REPLAY_SCHEMA,
+		"header": {"map_id": "factory_v1", "scenario_id": rep.get("scenario_id", "day_shift_01"),
+			"difficulty": rep.get("difficulty", "normal"), "seed": 0,
+			"physics_hz": Contracts.PHYSICS_HZ, "snapshot_hz": 2},
+		"snapshots": snapshots, "inputs": inputs, "events": events,
+	}

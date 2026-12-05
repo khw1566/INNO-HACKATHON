@@ -1,0 +1,77 @@
+extends Node3D
+## A4 리플레이 뷰어에 인스턴스하는 3D 장면. 플레이어·궤적·A2 카메라를 연결한다.
+
+const PalletBuilder := preload("res://scripts/map/pallet_builder.gd")
+const FALLBACK_CARGO_TYPE := "empty"
+
+@onready var player: ReplayPlayer = $ReplayPlayer
+@onready var trail: ReplayTrailRenderer = $Trail
+@onready var vehicle: Node3D = $Forklift
+@onready var camera_rig: Node3D = $CameraRig
+
+var _previous_night := 0.0
+var _recorded_cargo := Node3D.new()
+var _stock_cargo: Dictionary = {}
+
+
+func _ready() -> void:
+	_previous_night = ReplayProbe.night_factor(get_tree())
+	var forklift_body := vehicle as RigidBody3D
+	forklift_body.collision_layer = 0
+	forklift_body.collision_mask = 0
+	forklift_body.contact_monitor = false
+	for proxy: CollisionObject3D in vehicle.find_children("*", "CollisionObject3D", true, false):
+		proxy.collision_layer = 0
+		proxy.collision_mask = 0
+	_recorded_cargo.name = "RecordedCargo"
+	add_child(_recorded_cargo)
+	for body: RigidBody3D in get_tree().get_nodes_in_group(Contracts.GROUP_CARGO):
+		if is_ancestor_of(body):
+			_stock_cargo[ReplayProbe.cargo_id(body)] = body
+			body.collision_layer = 0
+			body.collision_mask = 0
+	player.prepare_scene()
+	player.data_loaded.connect(_prepare_replay)
+	camera_rig.set_mode("follow", vehicle)
+
+
+func _exit_tree() -> void:
+	var night := get_node_or_null("/root/NightCycle")
+	if night:
+		night.call("set_night", _previous_night, true)
+
+
+func _prepare_replay(replay: Dictionary) -> void:
+	for body in _recorded_cargo.get_children():
+		_recorded_cargo.remove_child(body)
+		body.queue_free()
+	var types: Variant = replay["header"].get("cargo_types", {})
+	if not types is Dictionary:
+		types = {}
+	var wanted := {}
+	for snapshot in replay["snapshots"]:
+		for cargo in snapshot.get("cargo", []):
+			wanted[str(cargo.get("id", ""))] = true
+	wanted.erase("")
+	for id: String in _stock_cargo:
+		var body: RigidBody3D = _stock_cargo[id]
+		body.visible = wanted.has(id) and not types.has(id)
+		if body.visible and not body.is_in_group(Contracts.GROUP_CARGO):
+			body.add_to_group(Contracts.GROUP_CARGO)
+		elif not body.visible and body.is_in_group(Contracts.GROUP_CARGO):
+			body.remove_from_group(Contracts.GROUP_CARGO)
+	for id: String in wanted:
+		if not types.has(id) and _stock_cargo.has(id):
+			continue
+		var body := PalletBuilder.build(str(types.get(id, FALLBACK_CARGO_TYPE)), id)
+		body.freeze = true
+		body.collision_layer = 0
+		body.collision_mask = 0
+		_recorded_cargo.add_child(body)
+	trail.build(replay)
+
+
+func set_camera_mode(mode: String, target: Node3D = null) -> void:
+	if mode == "fixed" and target == null:
+		return
+	camera_rig.set_mode(mode, target if target else vehicle)

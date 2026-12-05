@@ -7,6 +7,7 @@ extends Node
 signal tick_changed(tick: int)
 signal finished
 signal loaded(ok: bool, error: String)
+signal data_loaded(replay: Dictionary)
 
 const SPEEDS := [0.25, 0.5, 1.0, 2.0, 4.0]
 const LERP_KEYS := ["lift", "tilt", "shift", "speed_kmh", "steer_angle", "wheel_travel", "tip_risk",
@@ -14,6 +15,8 @@ const LERP_KEYS := ["lift", "tilt", "shift", "speed_kmh", "steer_angle", "wheel_
 
 ## false면 장면에 손대지 않고 값만 계산(목록 미리보기·테스트).
 @export var apply_to_scene := true
+## 뷰어의 재생 대상. 비워 두면 전체 트리에서 재생 그룹을 찾는다.
+@export var scene_root: Node
 
 var header: Dictionary = {}
 var events: Array = []
@@ -30,7 +33,8 @@ var current_tick: int:
 		return int(floor(_pos + 0.0001))
 
 var _pos := 0.0
-var _decoded: Array[Dictionary] = []
+var _input_ticks := PackedInt64Array()
+var _input_states: Array[Contracts.InputState] = []
 var _engaged := false
 
 
@@ -43,14 +47,22 @@ func load(file_path: String) -> bool:
 		error = io.error
 		loaded.emit(false, error)
 		return false
-	return load_data(d)
+	return _start_playback(d)
 
 
 ## 메모리의 리플레이 Dictionary로 시작(합성 데이터·녹화 직후).
 func load_data(d: Dictionary) -> bool:
 	var io := ReplayIO.new()
-	if not io.validate(d) or (d["snapshots"] as Array).is_empty():
-		error = io.error if io.error != "" else "리플레이에 스냅샷이 없습니다."
+	if not io.validate(d):
+		error = io.error
+		loaded.emit(false, error)
+		return false
+	return _start_playback(d)
+
+
+func _start_playback(d: Dictionary) -> bool:
+	if (d["snapshots"] as Array).is_empty():
+		error = "리플레이에 스냅샷이 없습니다."
 		loaded.emit(false, error)
 		return false
 	data = d
@@ -59,13 +71,19 @@ func load_data(d: Dictionary) -> bool:
 	snapshots = d["snapshots"]
 	inputs = d["inputs"]
 	duration_ticks = int(snapshots[-1]["tick"])
-	_decoded = ReplayIO.decode_inputs(inputs, duration_ticks + 1)
+	_input_ticks.clear()
+	_input_states.clear()
+	var input_state := Contracts.InputState.new()
+	for delta in inputs:
+		input_state.apply_dict(delta["in"])
+		_input_ticks.append(int(delta["tick"]))
+		_input_states.append(input_state.duplicate_state())
 	error = ""
 	playing = false
 	_pos = 0.0
 	_engaged = false
-	if apply_to_scene:
-		_engage()
+	data_loaded.emit(data)
+	prepare_scene()
 	_apply(0.0)
 	loaded.emit(true, "")
 	return true
@@ -91,6 +109,8 @@ func toggle() -> void:
 
 
 func seek(tick: int) -> void:
+	if snapshots.is_empty():
+		return
 	_pos = clampf(float(tick), 0.0, float(duration_ticks))
 	_apply(_pos)
 
@@ -113,20 +133,21 @@ func _process(delta: float) -> void:
 
 
 ## 재생 중 다른 시스템이 상태를 바꾸지 않도록 차량·화물 얼리고 NPC 처리를 멈춘다.
-func _engage() -> void:
-	if _engaged or not is_inside_tree():
+func prepare_scene() -> void:
+	if _engaged or not apply_to_scene or not is_inside_tree():
 		return
 	_engaged = true
 	var tree := get_tree()
-	ReplayProbe.set_vehicle_frozen(ReplayProbe.find_vehicle(tree), true)
-	var spawner := ReplayProbe.find_npc_spawner(tree)
+	ReplayProbe.set_vehicle_frozen(ReplayProbe.find_vehicle(tree, scene_root), true)
+	var spawner := ReplayProbe.find_npc_spawner(tree, scene_root)
 	if spawner and spawner.has_method("set_replay_mode"):
 		spawner.call("set_replay_mode", true)
 	else:
 		for n in tree.get_nodes_in_group(Contracts.GROUP_NPC):
-			n.process_mode = Node.PROCESS_MODE_DISABLED
+			if scene_root == null or scene_root.is_ancestor_of(n):
+				n.process_mode = Node.PROCESS_MODE_DISABLED
 	for c in tree.get_nodes_in_group(Contracts.GROUP_CARGO):
-		if c is RigidBody3D:
+		if c is RigidBody3D and (scene_root == null or scene_root.is_ancestor_of(c)):
 			(c as RigidBody3D).freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 			(c as RigidBody3D).freeze = true
 
@@ -136,9 +157,9 @@ func _apply(pos: float) -> void:
 	if apply_to_scene and is_inside_tree():
 		var tree := get_tree()
 		var tick := int(floor(pos + 0.0001))
-		ReplayProbe.apply_vehicle(ReplayProbe.find_vehicle(tree), snap["forklift"], input_at(tick), pos / Contracts.PHYSICS_HZ)
-		ReplayProbe.apply_npcs(tree, snap.get("npcs", []))
-		ReplayProbe.apply_cargo(tree, snap.get("cargo", []))
+		ReplayProbe.apply_vehicle(ReplayProbe.find_vehicle(tree, scene_root), snap["forklift"], input_at(tick), pos / Contracts.PHYSICS_HZ)
+		ReplayProbe.apply_npcs(tree, snap.get("npcs", []), scene_root)
+		ReplayProbe.apply_cargo(tree, snap.get("cargo", []), true, scene_root)
 		var nc := tree.root.get_node_or_null("NightCycle")
 		if nc and nc.has_method("set_night"):
 			nc.call("set_night", float(snap.get("night_factor", 0.0)), true)
@@ -175,9 +196,8 @@ func state_at(pos: float) -> Contracts.VehicleState:
 
 
 func input_at(tick: int) -> Contracts.InputState:
-	if _decoded.is_empty():
-		return Contracts.InputState.new()
-	return Contracts.InputState.from_dict(_decoded[clampi(tick, 0, _decoded.size() - 1)])
+	var index := _input_ticks.bsearch(clampi(tick, 0, duration_ticks), false) - 1
+	return _input_states[index].duplicate_state() if index >= 0 else Contracts.InputState.new()
 
 
 ## [from_tick, to_tick] 사이 이벤트(signal 필터 선택).

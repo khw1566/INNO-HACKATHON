@@ -101,7 +101,6 @@ func check_main() -> void:
 	var clock := root.get_node("SimClock")
 	var start: int = clock.tick
 	for i in range(120):
-		await physics_frame
-	await process_frame
+		await clock.ticked
 	check(int(clock.tick) - start == 120, "120 ticks on map")
 	main.queue_free()

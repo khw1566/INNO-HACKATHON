@@ -1,12 +1,18 @@
 extends Node
-## 씬 전환 일원화(autoload "SceneFlow" 예정, A0 문서 4.1). 로비 → 메인 → 결과 → 리플레이 → 로비.
+## 씬 전환 일원화. 로비 → 메인 → 결과 → 리플레이 → 로비.
 ## 결과 데이터 보관: last_replay_path, last_report, last_feedback (+ last_reward, replay_start_tick).
 ## autoload가 아직 없으면 SceneFlow.get_flow(tree)로 임시 인스턴스를 얻는다.
 
 signal scene_changing(path: String)
+signal feedback_changed
+
+const Mock = preload("res://scripts/ui/mock_data.gd")
+const FeedbackClient = preload("res://scripts/feedback/feedback_client.gd")
+const ExcavatorSave = preload("res://excavator/scripts/site_save.gd")
 
 const LOBBY := "res://scenes/lobby.tscn"
 const MAIN := "res://scenes/main.tscn"
+const EXCAVATOR := "res://excavator/scenes/site.tscn"
 const RESULTS := "res://scenes/results.tscn"
 const REPLAY := "res://scenes/replay_viewer.tscn"
 const REPLAY_DIR := "user://replays"
@@ -14,12 +20,14 @@ const REPLAY_DIR := "user://replays"
 var last_replay_path: String = ""
 var last_report: Dictionary = {}
 var last_feedback: Dictionary = {}
+var sample_review := false
 ## A6 보상 결과(cash, xp, tier 등). 결과 화면 "보상 받기"에 표시.
 var last_reward: Dictionary = {}
 ## 리플레이 뷰어를 열 때 처음 이동할 틱(-1 = 처음부터).
 var replay_start_tick: int = -1
 ## 리플레이 뷰어의 "돌아가기"가 갈 곳(results 또는 lobby).
 var replay_return: String = "lobby"
+var replay_verification: Dictionary = {}
 ## 마지막 전환 요청 경로(헤드리스 검사용). dry_run이면 실제로 씬을 바꾸지 않는다.
 var last_request: String = ""
 var dry_run: bool = false
@@ -38,16 +46,34 @@ static func get_flow(tree: SceneTree) -> Node:
 
 ## 로비 시작 패널에서 GameConfig.difficulty·scenario_id를 정한 뒤 호출.
 func start_shift() -> void:
+	sample_review = false
 	last_replay_path = ""
 	last_report = {}
 	last_feedback = {}
 	last_reward = {}
 	replay_start_tick = -1
+	if not dry_run:
+		var config := get_tree().root.get_node("GameConfig")
+		var scenario: Dictionary = HazardScenarioLoader.load_all().get(config.scenario_id, {})
+		config.seed = int(scenario.get("seed", config.seed))
+		get_tree().root.get_node("NightCycle").set_night(1.0 if scenario.get("night", false) else 0.0, true)
 	_change(MAIN)
+
+
+func start_excavator(snapshot: Dictionary = {}) -> void:
+	if not dry_run:
+		var tree := get_tree()
+		if not snapshot.is_empty():
+			tree.set_meta(ExcavatorSave.SCENE_META, snapshot)
+		elif tree.has_meta(ExcavatorSave.SCENE_META):
+			tree.remove_meta(ExcavatorSave.SCENE_META)
+		get_node("/root/NightCycle").set_night(0.0, true)
+	_change(EXCAVATOR)
 
 
 ## A6 Shift.end()가 호출. 결과 화면으로 넘어간다.
 func end_shift(replay_path: String, report: Dictionary, feedback: Dictionary = {}, reward: Dictionary = {}) -> void:
+	sample_review = false
 	last_replay_path = replay_path
 	last_report = report
 	last_feedback = feedback
@@ -59,12 +85,47 @@ func open_results() -> void:
 	_change(RESULTS)
 
 
+func open_sample_results() -> void:
+	sample_review = true
+	last_replay_path = ""
+	last_report = Mock.load_report_sample()
+	last_feedback = {}
+	last_reward = {}
+	open_results()
+
+
+func update_feedback(feedback: Dictionary) -> void:
+	last_feedback = feedback
+	feedback_changed.emit()
+
+
+func request_feedback(path: String, report: Dictionary, recent_grades: Array) -> void:
+	var client := FeedbackClient.new()
+	add_child(client)
+	client.completed.connect(_save_feedback.bind(path, report), CONNECT_ONE_SHOT)
+	client.ask(report, recent_grades)
+
+
+func _save_feedback(feedback: Dictionary, path: String, report: Dictionary) -> void:
+	if feedback.get("offline", false):
+		return
+	if not path.is_empty() and FileAccess.file_exists(path):
+		var io := ReplayIO.new()
+		if io.write(path.trim_suffix(".json") + ".feedback.json", feedback) != OK:
+			push_warning("훈련 피드백을 저장하지 못했습니다.")
+	if is_same(last_report, report):
+		update_feedback(feedback)
+
+
 ## path가 비면 last_replay_path. start_tick >= 0이면 그 틱부터.
-func open_replay(path: String = "", start_tick: int = -1, return_to: String = "results") -> void:
+func open_replay(path: String = "", start_tick: int = -1, return_to: String = "results", verification: Dictionary = {}) -> void:
 	if path != "":
 		last_replay_path = path
+		if return_to == "lobby":
+			sample_review = false
 	replay_start_tick = start_tick
 	replay_return = return_to
+	replay_verification = verification
 	_change(REPLAY)
 
 
@@ -124,29 +185,10 @@ static func list_replays(dir_path: String = REPLAY_DIR) -> Array[Dictionary]:
 	return out
 
 
-## 리플레이 파일의 header만. 앞부분 64 KiB에서 "header" 객체를 잘라 읽고, 실패하면 전체를 파싱한다.
+## 현재 포맷은 헤더 두 줄만 읽는다. 초기 단일 줄 포맷은 A5 검사를 거쳐 불러온다.
 static func read_replay_header(path: String) -> Dictionary:
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return {}
-	var head := f.get_buffer(mini(65536, f.get_length())).get_string_from_utf8()
-	var at := head.find("\"header\"")
-	if at >= 0:
-		var start := head.find("{", at)
-		var depth := 0
-		for i in range(start, head.length()):
-			var ch := head[i]
-			if ch == "{":
-				depth += 1
-			elif ch == "}":
-				depth -= 1
-				if depth == 0:
-					var parsed: Variant = JSON.parse_string(head.substr(start, i - start + 1))
-					if parsed is Dictionary:
-						return parsed
-					break
-	f.seek(0)
-	var all: Variant = JSON.parse_string(f.get_as_text())
-	if all is Dictionary and all.get("schema", "") == Contracts.REPLAY_SCHEMA and all.get("header") is Dictionary:
-		return all["header"]
-	return {}
+	var io := ReplayIO.new()
+	var header := io.read_header(path)
+	if not header.is_empty():
+		return header
+	return io.read(path).get("header", {})

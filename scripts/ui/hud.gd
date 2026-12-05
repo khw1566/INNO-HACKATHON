@@ -1,5 +1,5 @@
 extends CanvasLayer
-## 인게임 HUD(main.tscn의 Hud 자리, A4 문서 4장). 구형 차량 주변기기 테마(ui_kit.gd 규칙).
+## 인게임 HUD(main.tscn의 Hud 자리, A4 문서 4장). 산업 장비 계기판 테마(ui_kit.gd 규칙).
 ## 데이터는 계약만 읽는다: 그룹 forklift 차량의 get_state()(VehicleState), EventBus, Directors/Shift.get_hud_data().
 ## 난이도 3상태 표시는 VISIBILITY 표(문서 4.2)로 관리하고, GameConfig hud·hazard_alerts로 덮어쓴다.
 
@@ -11,12 +11,21 @@ const FactoryMinimap = preload("res://scripts/ui/factory_minimap.gd")
 const PauseMenu = preload("res://scripts/ui/pause_menu.gd")
 const MockData = preload("res://scripts/ui/mock_data.gd")
 
-const DARK := UiKit.LCD_DARK
+const DISPLAY_INK := UiKit.LCD_INK
 const UPDATE_HZ := 30.0
 const CALL_COVER_S := 10.0
 const KEYBAR_IDLE_HIDE_S := 5.0
 const ALERT_HOLD_S := 2.0
 const SPEED_LIMIT_WAREHOUSE := 10.0
+const INTERLOCK_TEXT := {
+	"not_seated": "운전석에 앉으세요",
+	"no_engine": "시동을 거세요",
+	"seat_belt": "안전벨트를 매세요",
+	"neutral": "기어 중립",
+	"parking_brake": "주차 브레이크를 확인하세요",
+	"direction_change_moving": "정지한 뒤 방향을 바꾸세요",
+	"tipped_over": "전도로 주행이 차단됐습니다",
+}
 
 ## 문서 4.2 표. 값: true 표시 / false 숨김 / "peek" Tab 누르는 동안 / "idle" 5초 무입력 시 숨김.
 const VISIBILITY := {
@@ -146,8 +155,12 @@ func _ready() -> void:
 ## main.gd가 호출(덕 타이핑). 차량·미션·맵을 계약 경로로 찾는다.
 func setup(main_node: Node) -> void:
 	main = main_node
+	const Settings := preload("res://scripts/ui/lobby_settings.gd")
+	Settings.load_and_apply(get_viewport(), main)
 	set_vehicle(get_tree().get_first_node_in_group(Contracts.GROUP_FORKLIFT))
 	shift = _find_with_method(main.get_node_or_null("Directors/Shift"), "get_hud_data")
+	if shift and shift.has_method("request_end") and shift.get("enabled"):
+		pause_menu.end_shift_requested = shift.request_end
 	map_node = _find_with_method(main.get_node_or_null("World"), "get_minimap_zones")
 	refresh_map()
 	apply_difficulty(GameConfig.difficulty)
@@ -292,7 +305,8 @@ func update_from_state(st: Contracts.VehicleState) -> void:
 	set_lamp("headlamp", 1 if st.headlamps else 0)
 	set_lamp("beacon", 1 if st.beacon else 0)
 	set_lamp("tip", 2 if st.tip_risk >= 0.7 else (1 if st.tip_risk >= 0.5 else 0))
-	interlock_label.text = st.interlock_reason if st.interlock_reason != "" else ("운전 준비 완료" if st.engine_running else "시동 꺼짐")
+	var ready_text := "운전 준비 완료" if st.engine_running else "시동 꺼짐"
+	interlock_label.text = INTERLOCK_TEXT.get(st.interlock_reason, st.interlock_reason) if st.interlock_reason != "" else ready_text
 	minimap.set_forklift(st.transform)
 
 
@@ -374,7 +388,8 @@ func _exit_tree() -> void:
 func _on_interlock_blocked(e: Dictionary) -> void:
 	interlock_flash = 1.6
 	if profile == "easy":
-		show_message(str(e.get("reason", "구동이 차단되었습니다")), UiKit.WARN, 2.5)
+		var reason := str(e.get("reason", "구동이 차단되었습니다"))
+		show_message(INTERLOCK_TEXT.get(reason, reason), UiKit.WARN, 2.5)
 
 
 func _on_hazard_started(e: Dictionary) -> void:
@@ -515,7 +530,9 @@ func _on_phone_event(e: Dictionary) -> void:
 		phone_caller.text = str(e.get("caller", meta.get("caller", "알 수 없는 번호")))
 		phone_status.text = "전화 수신 중"
 		phone_ring_time = 0.0
+		phone_box.position.y = -286.0
 		phone_box.visible = true
+		phone_box.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT).tween_property(phone_box, "position:y", -330.0, 0.15)
 	elif st in ["dismissed", "ignored"]:
 		if phone_state == "ring":
 			close_phone()
@@ -579,45 +596,51 @@ func make_shift_panel() -> void:
 	var panel := UiKit.body("black", 9, 9, 10)
 	panel.name = "ShiftPanel"
 	col.add_child(panel)
-	panel.add_child(W.Screws.new().configure(9, 9, 6))
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 8)
 	panel.add_child(row)
+	clock_seg = W.SegDisplay.new().configure("88:88", Vector2(19, 33))
+	row.add_child(lcd_cell("clock", clock_seg, "시프트 경과 시간."))
 	cash_seg = W.SegDisplay.new().configure("8888888", Vector2(11, 20))
-	row.add_child(lcd_cell("cash", cash_seg, "보유금(원). 안전하게 운반할수록 많이 받습니다."))
+	var cash_cell := lcd_cell("cash", cash_seg, "보유금(원). 안전하게 운반할수록 많이 받습니다.")
+	cash_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(cash_cell)
 	var tier_box := HBoxContainer.new()
 	tier_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tier_box.add_theme_constant_override("separation", 5)
-	tier_box.add_child(UiKit.label("T", 15, DARK, true))
+	tier_box.add_child(UiKit.label("T", 15, DISPLAY_INK, true))
 	tier_seg = W.SegDisplay.new().configure("8", Vector2(11, 20))
 	tier_box.add_child(tier_seg)
 	tier_cells = W.CellBar.new().configure(8, Vector2(5, 16))
 	tier_box.add_child(tier_cells)
-	row.add_child(lcd_cell("tier", tier_box, "숙련도 등급과 다음 등급까지의 경험치."))
-	clock_seg = W.SegDisplay.new().configure("88:88", Vector2(13, 22))
-	row.add_child(lcd_cell("clock", clock_seg, "현장 시각."))
+	var tier_cell := lcd_cell("tier", tier_box, "숙련도 등급과 다음 등급까지의 경험치.")
+	tier_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tier_cell)
 	elements["shift_panel"] = panel
 
 	var card := UiKit.body("silver", 10, 9, 10)
 	card.name = "MissionCard"
-	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	col.add_child(card)
-	card.add_child(W.Screws.new().configure(10, 9, 6))
+	screen.add_child(card)
+	card.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	card.offset_left = -24
+	card.offset_right = -24
+	card.offset_top = 20
 	var lcd := UiKit.lcd(9, 6)
 	lcd.custom_minimum_size = Vector2(318, 0)
 	card.add_child(lcd)
 	var stack := VBoxContainer.new()
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stack.add_theme_constant_override("separation", 4)
+	stack.add_theme_constant_override("separation", 8)
 	lcd.add_child(stack)
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_theme_constant_override("separation", 6)
 	stack.add_child(head)
-	head.add_child(icon_rect("mission", DARK, 18))
-	head.add_child(UiKit.label("현재 주문", 13, DARK, true))
-	order_label = UiKit.label("", 16, DARK, true)
+	head.add_child(icon_rect("mission", DISPLAY_INK, 18))
+	head.add_child(UiKit.label("운반 주문", 15, DISPLAY_INK, true))
+	order_label = UiKit.label("", 18, UiKit.INK, true)
 	order_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stack.add_child(order_label)
 	var line := HBoxContainer.new()
@@ -633,7 +656,7 @@ func make_shift_panel() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(spacer)
-	line.add_child(icon_rect("clock", DARK, 18))
+	line.add_child(icon_rect("clock", DISPLAY_INK, 18))
 	time_seg = W.SegDisplay.new().configure("8:88", Vector2(10, 18))
 	line.add_child(time_seg)
 	card.add_child(LcdGlassOver.new())
@@ -648,7 +671,7 @@ func lcd_cell(icon: String, content: Control, tip: String) -> PanelContainer:
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 6)
 	lcd.add_child(row)
-	row.add_child(icon_rect(icon, DARK, 20))
+	row.add_child(icon_rect(icon, DISPLAY_INK, 20))
 	content.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(content)
 	return lcd
@@ -671,18 +694,19 @@ class LcdGlassOver extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-# ---------- 오른쪽 위: 미니맵 ----------
+# ---------- 오른쪽 아래: 미니맵 ----------
 
 func make_minimap() -> void:
 	var box := UiKit.body("gun", 10, 10, 12)
 	box.name = "Minimap"
 	screen.add_child(box)
-	box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	box.offset_left = -24
 	box.offset_right = -24
-	box.offset_top = 20
-	box.add_child(W.Screws.new().configure(10, 10, 6))
+	box.offset_top = -22
+	box.offset_bottom = -22
 	var stack := VBoxContainer.new()
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack.add_theme_constant_override("separation", 5)
@@ -690,14 +714,14 @@ func make_minimap() -> void:
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(icon_rect("map", UiKit.INK, 16))
-	head.add_child(UiKit.label("공장 안내도", 13, UiKit.INK, true))
+	head.add_child(UiKit.label("공장 안내도", 15, UiKit.INK, true))
 	stack.add_child(head)
 	var bezel := PanelContainer.new()
 	bezel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bezel.add_theme_stylebox_override("panel", UiKit.lcd_style(0, 0))
 	stack.add_child(bezel)
 	minimap = FactoryMinimap.new()
-	minimap.custom_minimum_size = Vector2(236, 152)
+	minimap.custom_minimum_size = Vector2(260, 166)
 	bezel.add_child(minimap)
 	bezel.add_child(W.LcdGlass.new())
 	elements["minimap"] = box
@@ -716,7 +740,6 @@ func make_equipment() -> void:
 	box.offset_right = -24
 	box.offset_top = -40
 	box.offset_bottom = 150
-	box.add_child(W.Screws.new().configure(10, 10, 6))
 	var lcd := UiKit.lcd(8, 6)
 	box.add_child(lcd)
 	var stack := VBoxContainer.new()
@@ -748,7 +771,7 @@ func make_equipment() -> void:
 	tilt_gauge.custom_minimum_size = Vector2(78, 46)
 	tilt_gauge.tooltip_text = "마스트 기울기. 왼쪽 = 앞으로, 오른쪽 = 뒤로."
 	mid.add_child(tilt_gauge)
-	tilt_label = UiKit.label("+0°", 15, DARK, true)
+	tilt_label = UiKit.label("+0°", 15, DISPLAY_INK, true)
 	tilt_label.size_flags_vertical = Control.SIZE_SHRINK_END
 	mid.add_child(tilt_label)
 	var tip_col := VBoxContainer.new()
@@ -758,8 +781,8 @@ func make_equipment() -> void:
 	mid.add_child(tip_col)
 	var tip_head := HBoxContainer.new()
 	tip_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tip_head.add_child(icon_rect("tip", DARK, 16))
-	tip_head.add_child(UiKit.label("전도 위험", 12, DARK, true))
+	tip_head.add_child(icon_rect("tip", DISPLAY_INK, 16))
+	tip_head.add_child(UiKit.label("전도 위험", 12, DISPLAY_INK, true))
 	tip_col.add_child(tip_head)
 	tip_meter = HW.TipMeter.new()
 	tip_meter.custom_minimum_size = Vector2(130, 14)
@@ -773,10 +796,10 @@ func reading(icon: String, seg: Control, unit: String, tip: String) -> HBoxConta
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.tooltip_text = tip
 	row.add_theme_constant_override("separation", 4)
-	row.add_child(icon_rect(icon, DARK, 16))
+	row.add_child(icon_rect(icon, DISPLAY_INK, 16))
 	seg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(seg)
-	var u := UiKit.label(unit, 11, DARK, true)
+	var u := UiKit.label(unit, 11, DISPLAY_INK, true)
 	u.size_flags_vertical = Control.SIZE_SHRINK_END
 	row.add_child(u)
 	return row
@@ -793,7 +816,6 @@ func make_cluster() -> void:
 	box.offset_left = 24
 	box.offset_bottom = -22
 	box.offset_top = -22
-	box.add_child(W.Screws.new().configure(12, 12, 7))
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 12)
@@ -827,7 +849,7 @@ func make_cluster() -> void:
 	interlock_lcd = UiKit.lcd(8, 5)
 	interlock_lcd.custom_minimum_size = Vector2(196, 0)
 	right.add_child(interlock_lcd)
-	interlock_label = UiKit.label("시동 꺼짐", 14, DARK, true)
+	interlock_label = UiKit.label("시동 꺼짐", 14, DISPLAY_INK, true)
 	interlock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	interlock_label.custom_minimum_size = Vector2(180, 0)
 	interlock_lcd.add_child(interlock_label)
@@ -845,8 +867,8 @@ func make_key_bar() -> void:
 	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	holder.offset_bottom = -18
 	holder.offset_top = -18
-	holder.offset_left = 120
-	holder.offset_right = 120
+	holder.offset_left = 100
+	holder.offset_right = 100
 	key_bar = HBoxContainer.new()
 	key_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	key_bar.add_theme_constant_override("separation", 6)
@@ -876,7 +898,7 @@ func build_key_cards(list: Array, mode: String) -> void:
 		pic.texture = ControlIcons.texture(spec[3])
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic.custom_minimum_size = Vector2(54, 38)
+		pic.custom_minimum_size = Vector2(48, 36)
 		stack.add_child(pic)
 		var key := UiKit.label(spec[0], 12, UiKit.INK, true)
 		key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -935,13 +957,13 @@ func make_phone() -> void:
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
 	inner.add_theme_constant_override("separation", 8)
 	screen_lcd.add_child(inner)
-	var ph := icon_rect("phone", DARK, 40)
+	var ph := icon_rect("phone", DISPLAY_INK, 40)
 	ph.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	inner.add_child(ph)
-	phone_status = UiKit.label("전화 수신 중", 14, DARK, true)
+	phone_status = UiKit.label("전화 수신 중", 14, DISPLAY_INK, true)
 	phone_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inner.add_child(phone_status)
-	phone_caller = UiKit.label("", 22, DARK, true)
+	phone_caller = UiKit.label("", 22, DISPLAY_INK, true)
 	phone_caller.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inner.add_child(phone_caller)
 	screen_lcd.add_child(W.LcdGlass.new())

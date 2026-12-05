@@ -72,11 +72,18 @@ func check_contracts() -> void:
 	vs.transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3(1, 2, 3))
 	vs.speed_kmh = -4.5
 	vs.load_id = "pallet_03"
+	vs.engine_rpm = 1200.0
+	vs.looking_back = true
 	var vd := vs.to_dict()
 	check(vd.has("pos") and vd.has("rot") and (vd["rot"] as Array).size() == 4, "VehicleState pos/rot")
-	check(vd.size() == 28, "VehicleState.to_dict() has 28 keys (got %d)" % vd.size())
+	check(vd.size() == 30, "VehicleState.to_dict() has 30 keys (got %d)" % vd.size())
 	var vs2 := Contracts.VehicleState.from_dict(JSON.parse_string(JSON.stringify(vd)))
 	check(vs2.transform.origin.is_equal_approx(vs.transform.origin) and vs2.load_id == "pallet_03" and is_equal_approx(vs2.speed_kmh, -4.5), "VehicleState JSON round trip")
+	vd.erase("looking_back")
+	vd.erase("engine_rpm")
+	check(vs2.looking_back and not Contracts.VehicleState.from_dict(vd).looking_back, "VehicleState rear view round trip and legacy default")
+	check(is_equal_approx(vs2.engine_rpm, vs.engine_rpm) and is_zero_approx(Contracts.VehicleState.from_dict(vd).engine_rpm),
+		"VehicleState engine RPM round trip and legacy default")
 	check(Contracts.quantize_vec3(Vector3(1.0004, 0, 0)) == Contracts.quantize_vec3(Vector3(1.0, 0, 0)), "quantize 0.4 mm same")
 	check(Contracts.quantize_vec3(Vector3(1.002, 0, 0)) != Contracts.quantize_vec3(Vector3(1.0, 0, 0)), "quantize 2 mm differs")
 	var q := Quaternion(Vector3.UP, 0.3)

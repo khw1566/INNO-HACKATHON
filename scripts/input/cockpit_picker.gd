@@ -10,19 +10,21 @@ const TARGET_RADIUS := 0.07
 
 ## 조작부 이름 → [리그 노드 후보 이름들, 기본 로컬 좌표(차량 기준)]
 const TARGETS := {
-	"key": [["KeySwitch", "Key", "IgnitionKey"], Vector3(-0.30, 1.30, -0.40)],
+	"key": [["Ignition", "KeySwitch", "Key", "IgnitionKey"], Vector3(-0.30, 1.30, -0.40)],
 	"direction": [["DirectionLever", "Direction"], Vector3(0.28, 1.38, -0.42)],
 	"parking": [["ParkingLever", "ParkingBrake"], Vector3(0.30, 1.05, -0.70)],
-	"seat_belt": [["SeatBelt", "Belt"], Vector3(-0.32, 1.25, -0.95)],
+	"seat_belt": [["BeltLatch", "SeatBelt", "Belt"], Vector3(-0.32, 1.25, -0.95)],
 	"lift": [["LiftLever"], Vector3(-0.30, 1.20, -0.55)],
 	"tilt": [["TiltLever"], Vector3(-0.22, 1.20, -0.55)],
-	"headlamps": [["LightSwitch"], Vector3(0.15, 1.45, -0.38)],
+	"headlamps": [["HeadlampSwitch", "LightSwitch"], Vector3(0.15, 1.45, -0.38)],
 	"beacon": [["BeaconSwitch"], Vector3(0.22, 1.45, -0.38)],
 }
+const PIVOTS := {"key": "KeyPivot", "direction": "SelectorPivot", "parking": "LeverPivot",
+	"lift": "LeverPivot", "tilt": "LeverPivot"}
 
 var vehicle: RigidBody3D
 var router: Node
-var enabled := true
+var enabled := false
 var _areas := {}  # name -> Area3D
 var _active := ""
 var _press_time := 0.0
@@ -33,6 +35,17 @@ var _holding := false
 func _ready() -> void:
 	vehicle = get_parent() as RigidBody3D
 	call_deferred("_build_targets")
+
+
+func set_cockpit_enabled(value: bool) -> void:
+	enabled = value
+	if not enabled and _holding:
+		if _active == "key":
+			router.cockpit_hold_start(false)
+		elif _active in ["lift", "tilt"]:
+			router.cockpit_levers[_active] = 0.0
+		_active = ""
+		_holding = false
 
 
 func _build_targets() -> void:
@@ -48,7 +61,8 @@ func _build_targets() -> void:
 			for cand in spec[0]:
 				var n := visual.find_child(cand, true, false) as Node3D
 				if n:
-					parent = n
+					var pivot := n.find_child(PIVOTS[key], true, false) as Node3D if PIVOTS.has(key) else null
+					parent = pivot if pivot else n
 					pos = Vector3.ZERO
 					break
 		var a := Area3D.new()
@@ -69,6 +83,13 @@ func _build_targets() -> void:
 		_areas[key] = a
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT and _holding:
+		var was_enabled := enabled
+		set_cockpit_enabled(false)
+		enabled = was_enabled
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not enabled or router == null:
 		return
@@ -81,12 +102,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				_press_pos = event.position
 				_holding = true
 				get_viewport().set_input_as_handled()
-		elif _active != "":
-			_release()
-			get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion and _holding and _active in ["lift", "tilt"]:
+
+
+func _input(event: InputEvent) -> void:
+	if not _holding:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_release()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and _active in ["lift", "tilt"]:
 		var v := clampf(-(event.position.y - _press_pos.y) / DRAG_PIXELS, -1.0, 1.0)
 		router.cockpit_levers[_active] = v
+		get_viewport().set_input_as_handled()
 
 
 func _process(dt: float) -> void:

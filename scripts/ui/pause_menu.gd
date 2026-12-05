@@ -6,17 +6,22 @@ extends CanvasLayer
 signal resumed
 
 const Style = preload("res://scripts/ui/menu_style.gd")
+const Kit = preload("res://scripts/ui/ui_kit.gd")
+const Rugged = preload("res://scripts/ui/rugged_surface.gd")
 const Settings = preload("res://scripts/ui/lobby_settings.gd")
 const SceneFlowScript = preload("res://scripts/ui/scene_flow.gd")
 
 var menu: VBoxContainer
+var menu_shell: PanelContainer
 var settings: Settings
 var resume_button: Button
 var settings_button: Button
 var restart_button: Button
+var finish_button: Button
 var lobby_button: Button
 var confirmation: ConfirmationDialog
-var pending := ""  # "restart" | "lobby"
+var pending := ""
+var end_shift_requested: Callable
 
 
 func _ready() -> void:
@@ -27,29 +32,28 @@ func _ready() -> void:
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.theme = Style.lobby_theme()
 	add_child(screen)
-	Style.add_backdrop(screen)
+	Style.add_scrim(screen)
+	menu_shell = PanelContainer.new()
+	menu_shell.add_theme_stylebox_override("panel", Rugged.plate(Color("#2d353b"), 29, 24))
+	screen.add_child(menu_shell)
 	menu = VBoxContainer.new()
-	menu.add_theme_constant_override("separation", 7)
-	screen.add_child(menu)
-	Style.place_left(menu, -212)
-	var heading := Label.new()
-	heading.text = "일시정지"
-	heading.add_theme_color_override("font_color", Style.CREAM)
-	heading.add_theme_font_size_override("font_size", 46)
-	menu.add_child(heading)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 12
-	menu.add_child(gap)
-	resume_button = add_action("계속하기", resume)
+	menu.add_theme_constant_override("separation", 10)
+	menu.custom_minimum_size.x = 416
+	menu_shell.add_child(menu)
+	menu.add_child(Kit.label("일시정지", 42, Kit.INK, true))
+	menu.add_child(Rugged.HazardStripe.new())
+	resume_button = add_action("계속하기  [Esc]", resume)
+	Style.primary(resume_button)
 	settings_button = add_action("설정", open_settings)
+	finish_button = add_action("시프트 종료", confirm.bind("finish"))
 	restart_button = add_action("시프트 다시 시작", confirm.bind("restart"))
 	lobby_button = add_action("로비로 나가기", confirm.bind("lobby"))
+	Style.place_center(menu_shell)
 
 	settings = Settings.new()
 	settings.in_game = true
-	settings.add_theme_stylebox_override("panel", Style.surface(Color(0.080, 0.102, 0.088, 0.966), 25, 21, true))
 	screen.add_child(settings)
-	Style.place_left(settings, -242)
+	Style.place_center(settings)
 	settings.hide()
 	settings.closed.connect(close_settings)
 
@@ -69,7 +73,8 @@ func add_action(caption: String, action: Callable) -> Button:
 
 func open() -> void:
 	settings.hide()
-	menu.show()
+	menu_shell.show()
+	finish_button.visible = end_shift_requested.is_valid()
 	show()
 	set_paused(true)
 	resume_button.grab_focus()
@@ -87,27 +92,32 @@ func set_paused(on: bool) -> void:
 
 
 func open_settings() -> void:
-	menu.hide()
+	menu_shell.hide()
 	settings.open_settings()
 
 
 func close_settings() -> void:
 	settings.hide()
-	menu.show()
+	menu_shell.show()
 	settings_button.grab_focus()
 
 
 func confirm(what: String) -> void:
 	pending = what
-	var action := "시프트 다시 시작" if what == "restart" else "로비로 나가기"
+	var actions := {"restart": "시프트 다시 시작", "lobby": "로비로 나가기", "finish": "시프트 종료"}
+	var action: String = actions[what]
 	confirmation.title = action
 	confirmation.ok_button_text = action
-	confirmation.dialog_text = "이번 시프트의 진행과 기록은 저장되지 않습니다."
+	confirmation.dialog_text = "현재 기록을 저장하고 훈련 결과를 확인합니다." if what == "finish" else "이번 시프트의 진행과 기록은 저장되지 않습니다."
 	confirmation.popup_centered()
 
 
 func leave() -> void:
 	set_paused(false)
+	if pending == "finish":
+		if end_shift_requested.is_valid():
+			end_shift_requested.call()
+		return
 	var flow := SceneFlowScript.get_flow(get_tree())
 	if pending == "restart":
 		flow.start_shift()

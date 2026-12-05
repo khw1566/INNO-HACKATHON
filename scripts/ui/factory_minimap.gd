@@ -67,6 +67,10 @@ func to_map(p: Vector2) -> Vector2:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), UiKit.LCD)
+	for x in range(12, int(size.x), 12):
+		draw_line(Vector2(x, 0), Vector2(x, size.y), Color(0.47, 0.60, 0.64, 0.13))
+	for y in range(12, int(size.y), 12):
+		draw_line(Vector2(0, y), Vector2(size.x, y), Color(0.47, 0.60, 0.64, 0.13))
 	for z in zones:
 		if z.get("polyline") is PackedVector2Array and (z["polyline"] as PackedVector2Array).size() >= 2:
 			continue
@@ -74,9 +78,10 @@ func _draw() -> void:
 		var a := to_map(r.position)
 		var b := to_map(r.end)
 		var rect := Rect2(a, b - a)
-		var col: Color = z.get("color", Color("#7d8a7a"))
-		draw_rect(rect, Color(UiKit.LCD_DARK, 0.18).lerp(Color(col, 0.35), 0.5))
-		draw_rect(rect, Color(UiKit.LCD_DARK, 0.55), false, 1.0)
+		var col: Color = z.get("color", Color("#7d8a8e"))
+		var steel := Color("#8b999e").lerp(col, 0.34)
+		draw_rect(rect, Color(steel, 0.24))
+		draw_rect(rect, Color(steel, 0.78), false, 1.0)
 	# 보행 통로(A1: polyline) — 점선 띠로.
 	for z in zones:
 		var line: Variant = z.get("polyline")
@@ -84,20 +89,20 @@ func _draw() -> void:
 			var pts := PackedVector2Array()
 			for p in line:
 				pts.append(to_map(p))
-			draw_polyline(pts, Color(z.get("color", UiKit.GOLD), 0.9), 3.0, true)
+			draw_polyline(pts, Color(UiKit.GOLD, 0.72), 3.0, true)
 			for i in range(pts.size() - 1):
-				draw_dashed_line(pts[i], pts[i + 1], Color(UiKit.LCD_DARK, 0.6), 1.0, 4.0)
+				draw_dashed_line(pts[i], pts[i + 1], Color(UiKit.LCD, 0.8), 1.0, 4.0)
 	if target != Vector2.INF and fmod(blink, 0.8) < 0.5:
 		var t := to_map(target)
 		draw_circle(t, 6.0, Color(UiKit.BAD, 0.85), false, 2.0, true)
 		draw_circle(t, 2.5, UiKit.BAD, true, -1.0, true)
 	if show_npcs:
 		for p in npc_points:
-			draw_circle(to_map(p), 2.6, Color("#7a2a1c"), true, -1.0, true)
+			draw_circle(to_map(p), 2.6, UiKit.BAD, true, -1.0, true)
 	if has_forklift:
 		var c := to_map(forklift_pos)
 		# 화면 위 = -Z이므로 +Z 진행(yaw 0)은 화면 아래.
 		var dir := Vector2(sin(forklift_yaw), cos(forklift_yaw))
 		var side := Vector2(-dir.y, dir.x)
 		var tri := PackedVector2Array([c + dir * 8.0, c - dir * 5.0 + side * 5.0, c - dir * 5.0 - side * 5.0])
-		draw_colored_polygon(tri, UiKit.LCD_DARK)
+		draw_colored_polygon(tri, Color("#bfe8f1"))

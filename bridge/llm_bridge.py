@@ -1,0 +1,246 @@
+"""Local HTTP bridge for forklift training feedback."""
+
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+
+HOST = "127.0.0.1"
+PORT = 8765
+API = "https://generativelanguage.googleapis.com/v1beta/models"
+MODEL = os.environ.get("INNO_GEMINI_MODEL", "gemini-3.5-flash-lite")
+KEY_PATH = Path(__file__).parent / "secrets" / "gemini_api_key.txt"
+MAX_BODY = 32768
+GRADES = {"S", "A", "B", "C", "D"}
+RULE_IDS = {f"R{number:02}" for number in range(1, 11)}
+SYSTEM_INSTRUCTION = (
+    "당신은 지게차 안전 교육 강사입니다. 입력은 훈련 판정 데이터입니다. "
+    "보고서에 있는 사실만으로 한국어로 답하고, 비난 없이 다음 행동을 구체적으로 제시하세요. "
+    "요약은 300자 이내, 조언과 다음 팁은 160자 이내로 작성하세요. "
+    "근거가 있는 강점을 최대 3개 제시하세요. 강점 근거가 없으면 빈 목록을 반환하세요. "
+    "개선점은 최대 5개, 각 rule_id와 tick은 보고서의 동일한 위반에서 복사하세요."
+)
+RESPONSE_SCHEMA = {
+    "type": "object",
+    "required": ["summary", "strengths", "improvements", "next_tip"],
+    "properties": {
+        "summary": {"type": "string"},
+        "strengths": {"type": "array", "maxItems": 3, "items": {"type": "string"}},
+        "improvements": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+                "type": "object",
+                "required": ["rule_id", "tick", "advice"],
+                "properties": {
+                    "rule_id": {"type": "string"},
+                    "tick": {"type": "integer"},
+                    "advice": {"type": "string"},
+                },
+            },
+        },
+        "next_tip": {"type": "string"},
+    },
+}
+
+
+def load_key():
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if key:
+        return key
+    try:
+        return KEY_PATH.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def bounded_text(value, limit):
+    return isinstance(value, str) and bool(value.strip()) and len(value) <= limit
+
+
+def clean_report(data):
+    if not isinstance(data, dict):
+        raise ValueError("report")
+    score = data.get("score")
+    grade = data.get("grade")
+    difficulty = data.get("difficulty")
+    violations = data.get("violations")
+    metrics = data.get("metrics")
+    recent = data.get("recent_grades", [])
+    if (type(score) is not int or not 0 <= score <= 100 or grade not in GRADES
+            or difficulty not in ("easy", "normal", "hard")):
+        raise ValueError("score")
+    if not isinstance(violations, list) or len(violations) > 15 or not isinstance(metrics, dict):
+        raise ValueError("violations")
+    if not isinstance(recent, list) or len(recent) > 5 or any(value not in GRADES for value in recent):
+        raise ValueError("recent grades")
+    allowed_fields = ("rule_id", "tick", "t", "title", "detail")
+    clean_violations = []
+    for event in violations:
+        if (not isinstance(event, dict) or event.get("rule_id") not in RULE_IDS
+                or type(event.get("tick")) is not int or event["tick"] < 0
+                or type(event.get("t")) not in (int, float)
+                or not bounded_text(event.get("title"), 120) or not bounded_text(event.get("detail"), 300)):
+            raise ValueError("bad violation")
+        clean_violations.append({key: event[key] for key in allowed_fields})
+    return {"score": score, "grade": grade, "difficulty": difficulty, "recent_grades": recent,
+            "metrics": {key: value for key, value in metrics.items()
+                        if type(value) in (int, float) and key in {
+                            "duration_s", "distance_m", "max_speed_kmh", "max_tip_risk", "loads_total",
+                            "loads_delivered", "near_miss_count", "clean_hazards", "avg_hazard_response_s"}},
+            "violations": clean_violations}
+
+
+def valid_feedback(data, report):
+    if not isinstance(data, dict):
+        return False
+    if not bounded_text(data.get("summary"), 300) or not bounded_text(data.get("next_tip"), 160):
+        return False
+    strengths = data.get("strengths")
+    improvements = data.get("improvements")
+    if not isinstance(strengths, list) or len(strengths) > 3 or not all(bounded_text(item, 160) for item in strengths):
+        return False
+    if not isinstance(improvements, list) or len(improvements) > 5:
+        return False
+    allowed = {(event["rule_id"], event["tick"]) for event in report["violations"]}
+    return all(isinstance(item, dict) and isinstance(item.get("rule_id"), str)
+               and type(item.get("tick")) is int and (item["rule_id"], item["tick"]) in allowed
+               and bounded_text(item.get("advice"), 160) for item in improvements)
+
+
+def make_feedback(report, key):
+    body = {
+        "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
+        "contents": [{"parts": [{"text": json.dumps(report, ensure_ascii=False)}]}],
+        "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": RESPONSE_SCHEMA,
+                             "maxOutputTokens": 2048},
+    }
+    req = Request(f"{API}/{quote(MODEL, safe='')}:generateContent",
+                  data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                  headers={"x-goog-api-key": key, "Content-Type": "application/json"})
+    try:
+        with urlopen(req, timeout=18) as response:
+            payload = json.loads(response.read(262144))
+    except HTTPError as error:
+        return {"ok": False, "code": f"http_{error.code}"}
+    except (URLError, TimeoutError, OSError):
+        return {"ok": False, "code": "network"}
+    except (ValueError, UnicodeError):
+        return {"ok": False, "code": "bad_format"}
+    try:
+        parts = payload["candidates"][0]["content"]["parts"]
+        data = json.loads("".join(part["text"] for part in parts if not part.get("thought", False)))
+    except (KeyError, ValueError, IndexError, TypeError, AttributeError):
+        return {"ok": False, "code": "bad_format"}
+    if not valid_feedback(data, report):
+        return {"ok": False, "code": "bad_format"}
+    return {**{key: data[key] for key in RESPONSE_SCHEMA["required"]}, "ok": True, "offline": False}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(5)
+        super().setup()
+
+    def log_message(self, *_args):
+        pass
+
+    def send_json(self, status, data):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/health":
+            self.send_json(200, {"ok": True, "has_key": bool(load_key())})
+        else:
+            self.send_json(404, {"ok": False, "code": "not_found"})
+
+    def do_POST(self):
+        if self.path != "/feedback":
+            self.send_json(404, {"ok": False, "code": "not_found"})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.send_json(415, {"ok": False, "code": "bad_format"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= MAX_BODY:
+                self.send_json(413, {"ok": False, "code": "body_size"})
+                return
+            report = clean_report(json.loads(self.rfile.read(length)))
+        except (ValueError, TypeError, UnicodeError, TimeoutError):
+            self.send_json(400, {"ok": False, "code": "bad_format"})
+            return
+        key = load_key()
+        result = make_feedback(report, key) if key else {"ok": False, "code": "no_key"}
+        self.send_json(200, result)
+
+
+def selftest():
+    event = {"rule_id": "R08", "tick": 60, "t": 1, "title": "제한 속도", "detail": "창고 안에서 과속했습니다."}
+    report = clean_report({"score": 94, "grade": "A", "difficulty": "normal", "violations": [event], "metrics": {}})
+    item = {"rule_id": "R08", "tick": 60, "advice": "창고 안에서는 10 km/h 이하로 주행하세요."}
+    feedback = {"summary": "과속 1건이 기록됐습니다.", "strengths": [], "improvements": [item], "next_tip": "서행하세요."}
+    assert valid_feedback(feedback, report)
+    assert not valid_feedback({**feedback, "summary": "가" * 301}, report)
+    assert not valid_feedback({**feedback, "improvements": [{**item, "tick": 61}]}, report)
+    assert not valid_feedback({**feedback, "improvements": [{**item, "rule_id": "R01"}]}, report)
+    print("A6 feedback bridge self-test PASS")
+
+
+def list_models():
+    key = load_key()
+    if not key:
+        print("GEMINI_API_KEY is not configured.")
+        return 1
+    token = ""
+    try:
+        while True:
+            params = "?pageSize=100" + (f"&pageToken={quote(token, safe='')}" if token else "")
+            req = Request(API + params, headers={"x-goog-api-key": key})
+            with urlopen(req, timeout=10) as response:
+                payload = json.load(response)
+            for model in payload.get("models", []):
+                if "generateContent" in model.get("supportedGenerationMethods", []):
+                    print(model["name"])
+            token = payload.get("nextPageToken", "")
+            if not token:
+                return 0
+    except HTTPError as error:
+        print(f"Model listing failed (HTTP {error.code}).")
+    except (URLError, TimeoutError, OSError, ValueError):
+        print("Model listing failed.")
+    return 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--selftest", action="store_true")
+    modes.add_argument("--list-models", action="store_true")
+    args = parser.parse_args()
+    if args.selftest:
+        selftest()
+    elif args.list_models:
+        return list_models()
+    else:
+        with ThreadingHTTPServer((HOST, PORT), Handler) as server:
+            print(f"A6 feedback bridge listening on http://{HOST}:{PORT}", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

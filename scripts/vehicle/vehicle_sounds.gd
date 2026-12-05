@@ -1,18 +1,33 @@
 extends Node3D
-## 경적·후진 경보음·전도 경고음(A2-35, A2-32). 소리는 코드로 만든 PCM(AudioStreamWAV)이라 에셋이 필요 없다.
+## 엔진 구동음, 경적, 후진 경보음, 전도 경고음.
 
 const MIX_RATE := 22050
+const ENGINE_SAMPLE_RPM := 1200.0
+const ENGINE_IDLE := preload("res://assets/audio/forklift_engine_idle.wav")
+const ENGINE_REV := preload("res://assets/audio/forklift_engine_rev.wav")
 
 var horn: AudioStreamPlayer3D
 var reverse_beeper: AudioStreamPlayer3D
 var tip_beeper: AudioStreamPlayer
+var engine_idle: AudioStreamPlayer3D
+var engine_rev: AudioStreamPlayer3D
+var engine_gain := 0.0
 
 
 func _ready() -> void:
+	var engine_position := Vector3(0.0, 0.7, -1.5)
+	engine_idle = _player3d("EngineIdle", ENGINE_IDLE, engine_position)
+	engine_rev = _player3d("EngineRev", ENGINE_REV, engine_position)
+	for player in [engine_idle, engine_rev]:
+		player.bus = &"Effects"
+		player.unit_size = 4.0
 	horn = _player3d("Horn", _tone([392.0, 494.0], 1.0, 0.35, 1.0), Vector3(0, 1.0, 0.4))
+	horn.bus = &"Effects"
 	reverse_beeper = _player3d("ReverseBeeper", _tone([1050.0], 1.0, 0.3, 0.5), Vector3(0, 1.2, -1.9))
+	reverse_beeper.bus = &"Alarm"
 	tip_beeper = AudioStreamPlayer.new()
 	tip_beeper.name = "TipWarning"
+	tip_beeper.bus = &"Alarm"
 	tip_beeper.stream = _tone([1600.0], 0.4, 0.25, 0.5)
 	tip_beeper.volume_db = -6.0
 	add_child(tip_beeper)
@@ -55,11 +70,40 @@ static func _tone(freqs: Array, period: float, amp: float, duty: float) -> Audio
 	return w
 
 
-func update(state, tip_audio: bool) -> void:
+func update(state: Contracts.VehicleState, tip_audio: bool, dt: float) -> void:
+	_update_engine(state.engine_rpm, dt)
 	_set_playing(horn, state.horn)
 	var reversing: bool = state.engine_running and state.direction < 0 and state.speed_kmh < -0.1
 	_set_playing(reverse_beeper, reversing)
 	_set_playing(tip_beeper, tip_audio)
+
+
+func stop_engine() -> void:
+	engine_idle.stop()
+	engine_rev.stop()
+	engine_gain = 0.0
+
+
+func _update_engine(rpm: float, dt: float) -> void:
+	var running := rpm > 0.0
+	var fade_time := 0.12 if running else 0.18
+	engine_gain = move_toward(engine_gain, 1.0 if running else 0.0, dt / fade_time)
+	if engine_gain == 0.0:
+		if engine_idle.playing:
+			stop_engine()
+		return
+	if running:
+		var pitch := rpm / ENGINE_SAMPLE_RPM
+		engine_idle.pitch_scale = pitch
+		engine_rev.pitch_scale = pitch
+	var playback_rpm := engine_idle.pitch_scale * ENGINE_SAMPLE_RPM
+	var blend := smoothstep(VehicleParams.ENGINE_IDLE_RPM, VehicleParams.ENGINE_MAX_RPM, playback_rpm)
+	var level := engine_gain * db_to_linear(lerpf(-17.0, -9.0, blend))
+	engine_idle.volume_db = linear_to_db(maxf(level * (1.0 - blend), 0.0001))
+	engine_rev.volume_db = linear_to_db(maxf(level * blend, 0.0001))
+	if running and not engine_idle.playing:
+		engine_idle.play()
+		engine_rev.play()
 
 
 func _set_playing(p: Node, on: bool) -> void:

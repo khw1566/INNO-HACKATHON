@@ -8,6 +8,9 @@ signal graphics_saved(config: ConfigFile)
 
 const CabViewSettings = preload("res://scripts/ui/cab_view_settings.gd")
 const LodSettings = preload("res://scripts/ui/lod_settings.gd")
+const Style = preload("res://scripts/ui/menu_style.gd")
+const Kit = preload("res://scripts/ui/ui_kit.gd")
+const Rugged = preload("res://scripts/ui/rugged_surface.gd")
 const GRAPHICS := [
 	["shadows", "그림자 품질", ["끄기", "낮음", "중간", "높음"], 3],
 	["antialiasing", "안티에일리어싱", ["끄기", "2× MSAA", "4× MSAA", "8× MSAA"], 1],
@@ -31,6 +34,7 @@ const KEY_GUIDE := "W/S 가속·브레이크  A/D 조향  1/2/3 전진·중립·
 const BRIDGE_URL := "http://127.0.0.1:8765"
 
 var choices: Dictionary = {}
+var slider_readouts: Dictionary = {}
 var config := ConfigFile.new()
 var saved: Dictionary = {}
 var tabs: TabContainer
@@ -42,16 +46,21 @@ var in_game := false
 
 
 func _ready() -> void:
+	add_theme_stylebox_override("panel", Rugged.plate(Color("#30383d"), 35, 29))
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 14)
+	body.add_theme_constant_override("separation", 15)
 	add_child(body)
-	var heading := Label.new()
-	heading.text = "설정"
-	heading.add_theme_font_size_override("font_size", 32)
-	body.add_child(heading)
+	var header := HBoxContainer.new()
+	body.add_child(header)
+	var title := Kit.label("환경 설정", 41, Kit.INK, true)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	header.add_child(title)
+	if in_game:
+		header.add_child(Kit.label("일시정지", 17, Kit.GOLD, true))
+	body.add_child(Rugged.HazardStripe.new())
 	tabs = TabContainer.new()
-	tabs.custom_minimum_size = Vector2(600, 300)
-	tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	tabs.custom_minimum_size = Vector2(634, 340)
+	tabs.add_theme_stylebox_override("panel", Style.surface(Color("#171d21"), 18, 8, true))
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(tabs)
 	for tab: String in TABS:
@@ -61,9 +70,9 @@ func _ready() -> void:
 		tabs.add_child(pane)
 		match tab:
 			"그래픽": build_options(pane, GRAPHICS)
-			"오디오": build_options(pane, AUDIO)
+			"오디오": build_options(pane, AUDIO, true)
 			"조작":
-				var rows := build_options(pane, CONTROLS)
+				var rows := build_options(pane, CONTROLS, true)
 				var guide := Label.new()
 				guide.text = KEY_GUIDE
 				guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -87,6 +96,7 @@ func _ready() -> void:
 	apply = Button.new()
 	apply.text = "저장하기"
 	apply.custom_minimum_size = Vector2(96, 38)
+	Style.primary(apply)
 	apply.pressed.connect(save_values)
 	footer.add_child(apply)
 	tabs.tab_changed.connect(func(_tab: int) -> void: show_feedback(false))
@@ -96,14 +106,17 @@ func _ready() -> void:
 	http.request_completed.connect(_on_health)
 
 
-func build_options(pane: Control, fields: Array) -> VBoxContainer:
+func build_options(pane: Control, fields: Array, use_sliders := false) -> VBoxContainer:
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 8)
 	pane.add_child(rows)
 	for field: Array in fields:
 		var key: String = field[0]
+		if use_sliders:
+			add_slider(rows, field)
+			continue
 		var row := HBoxContainer.new()
-		row.custom_minimum_size.y = 39
+		row.custom_minimum_size.y = 42
 		rows.add_child(row)
 		var label := Label.new()
 		label.text = field[1]
@@ -120,6 +133,43 @@ func build_options(pane: Control, fields: Array) -> VBoxContainer:
 		row.add_child(choice)
 		choices[key] = choice
 	return rows
+
+
+func add_slider(rows: VBoxContainer, field: Array) -> void:
+	var key: String = field[0]
+	var values: Array = field[2]
+	var row := HBoxContainer.new()
+	row.custom_minimum_size.y = 60
+	rows.add_child(row)
+	var label := Kit.label(field[1], 18, Kit.INK, true)
+	label.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.max_value = values.size() - 1
+	slider.step = 1
+	slider.tick_count = values.size()
+	slider.ticks_on_borders = true
+	slider.custom_minimum_size = Vector2(246, 34)
+	slider.size_flags_vertical = SIZE_SHRINK_CENTER
+	slider.tooltip_text = field[1]
+	row.add_child(slider)
+	var value := Kit.label("", 19, Kit.GOLD, true)
+	value.custom_minimum_size.x = 76
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value)
+	choices[key] = slider
+	slider_readouts[key] = value
+	slider.value_changed.connect(func(index: float) -> void:
+		value.text = values[int(index)]
+		refresh_dirty()
+	)
+
+
+func choice_index(key: String) -> int:
+	var choice: Control = choices[key]
+	if choice is HSlider:
+		return int(choice.value)
+	return (choice as OptionButton).selected
 
 
 func build_misc(pane: Control) -> void:
@@ -184,7 +234,12 @@ func read_section(section: String, fields: Array) -> void:
 		var key: String = field[0]
 		var index := CabViewSettings.option(config, section, field)
 		saved[key] = index
-		choices[key].select(index)
+		var choice: Control = choices[key]
+		if choice is HSlider:
+			choice.set_value_no_signal(index)
+			slider_readouts[key].text = field[2][index]
+		else:
+			(choice as OptionButton).select(index)
 
 
 func show_feedback(stored: bool) -> void:
@@ -198,7 +253,7 @@ func show_feedback(stored: bool) -> void:
 func refresh_dirty() -> void:
 	apply.disabled = true
 	for key: String in choices:
-		if choices[key].selected != saved[key]:
+		if choice_index(key) != saved[key]:
 			apply.disabled = false
 			break
 	show_feedback(false)
@@ -207,34 +262,52 @@ func refresh_dirty() -> void:
 func save_values() -> void:
 	for section: String in SECTIONS:
 		for field: Array in SECTIONS[section]:
-			config.set_value(section, field[0], choices[field[0]].selected)
+			config.set_value(section, field[0], choice_index(field[0]))
 	if config.save(CabViewSettings.PATH) != OK:
 		feedback.text = "설정값을 저장하지 못했습니다."
 		return
 	for key: String in choices:
-		saved[key] = choices[key].selected
+		saved[key] = choice_index(key)
 	apply.disabled = true
-	apply_config(config, get_viewport())
+	apply_config(config, get_viewport(), get_tree().current_scene)
 	graphics_saved.emit(config)
 	show_feedback(true)
 
 
 ## 저장된 설정을 화면·오디오에 적용한다(로비·메인 시작 시에도 호출).
-static func apply_config(cfg: ConfigFile, viewport: Viewport) -> void:
+static func apply_config(cfg: ConfigFile, viewport: Viewport, scene: Node = null) -> void:
 	if viewport:
 		var aa: int = CabViewSettings.option(cfg, "graphics", GRAPHICS[1])
 		viewport.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X][aa]
 		LodSettings.apply_viewport(viewport, LodSettings.level(cfg))
 		var shadows: int = CabViewSettings.option(cfg, "graphics", GRAPHICS[0])
 		RenderingServer.directional_shadow_atlas_set_size([1024, 1024, 2048, 3072][shadows], true)
-	var master: int = CabViewSettings.option(cfg, "audio", AUDIO[0])
-	var bus := AudioServer.get_bus_index("Master")
-	if bus >= 0:
-		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(0.0001, master / 4.0)))
-		AudioServer.set_bus_mute(bus, master == 0)
+		var texture_quality := CabViewSettings.option(cfg, "graphics", GRAPHICS[2])
+		viewport.texture_mipmap_bias = [1.2, 0.6, 0.0][texture_quality]
+		if scene:
+			var fog := CabViewSettings.option(cfg, "graphics", GRAPHICS[3])
+			for world: WorldEnvironment in scene.find_children("*", "WorldEnvironment", true, false):
+				if world.environment:
+					world.environment.fog_enabled = fog == 1
+			for sun: DirectionalLight3D in scene.find_children("*", "DirectionalLight3D", true, false):
+				sun.shadow_enabled = shadows > 0
+			for governor in scene.get_tree().get_nodes_in_group(ReplayRecorder.GROUP_PERF):
+				governor.apply_quality(LodSettings.level(cfg))
+	CabViewSettings.mouse_sensitivity = CabViewSettings.MOUSE_SENSITIVITY[CabViewSettings.option(cfg, "controls", CONTROLS[0])]
+	CabViewSettings.joystick_deadzone = CabViewSettings.JOYSTICK_DEADZONE[CabViewSettings.option(cfg, "controls", CONTROLS[1])]
+	for index in AUDIO.size():
+		var names := [&"Master", &"Effects", &"Alarm"]
+		var bus := AudioServer.get_bus_index(names[index])
+		if bus < 0:
+			AudioServer.add_bus()
+			bus = AudioServer.bus_count - 1
+			AudioServer.set_bus_name(bus, names[index])
+		var volume := CabViewSettings.option(cfg, "audio", AUDIO[index])
+		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(0.0001, volume / 4.0)))
+		AudioServer.set_bus_mute(bus, volume == 0)
 
 
-static func load_and_apply(viewport: Viewport) -> void:
+static func load_and_apply(viewport: Viewport, scene: Node = null) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(CabViewSettings.PATH)
-	apply_config(cfg, viewport)
+	apply_config(cfg, viewport, scene)

@@ -74,6 +74,7 @@ func read(path: String) -> Dictionary:
 
 ## 구조 검사. 실패하면 error를 채우고 false.
 func validate(data: Dictionary) -> bool:
+	error = ""
 	if data.get("schema") != Contracts.REPLAY_SCHEMA:
 		error = "지원하지 않는 리플레이 형식입니다(%s 필요)." % Contracts.REPLAY_SCHEMA
 		return false
@@ -100,10 +101,25 @@ func validate(data: Dictionary) -> bool:
 			error = "리플레이 스냅샷 순서가 올바르지 않습니다."
 			return false
 		last = t
+	last = -1
 	for i in data["inputs"]:
-		if typeof(i) != TYPE_DICTIONARY or not (i as Dictionary).has("tick") or typeof((i as Dictionary).get("in")) != TYPE_DICTIONARY:
+		if typeof(i) != TYPE_DICTIONARY or typeof((i as Dictionary).get("tick")) not in [TYPE_INT, TYPE_FLOAT] \
+				or typeof((i as Dictionary).get("in")) != TYPE_DICTIONARY or int(i["tick"]) < last or int(i["tick"]) < 0:
 			error = "리플레이 입력 데이터가 올바르지 않습니다."
 			return false
+		last = int(i["tick"])
+	var chain := ReplayChecksum.EMPTY_CHAIN
+	for snapshot in data["snapshots"]:
+		if not data.has("chain_checksum") and not snapshot.has("checksum"):
+			continue
+		var checksum := ReplayChecksum.compute(snapshot)
+		if checksum != snapshot.get("checksum"):
+			error = "리플레이 스냅샷 체크섬이 일치하지 않습니다(%d틱)." % int(snapshot["tick"])
+			return false
+		chain = ReplayChecksum.chain(chain, checksum)
+	if data.has("chain_checksum") and data["chain_checksum"] != chain:
+		error = "리플레이 누적 체크섬이 일치하지 않습니다."
+		return false
 	return true
 
 
@@ -150,20 +166,26 @@ func list_replays(dir := REPLAY_DIR) -> Array:
 	return out
 
 
-## dir 안 .json을 이름(=시각) 순으로 keep개만 남긴다. 지운 개수 반환.
+## 녹화 파일을 이름(=시각) 순으로 keep개 남기고, 지운 녹화의 보고서·피드백도 정리한다.
 static func prune(dir := REPLAY_DIR, keep := MAX_KEEP) -> int:
 	var d := DirAccess.open(dir)
 	if d == null:
 		return 0
 	var names: Array = []
 	for n in d.get_files():
-		if n.ends_with(".json"):
+		if n.ends_with(".json") and not n.ends_with(".report.json") and not n.ends_with(".feedback.json"):
 			names.append(n)
 	names.sort()
 	var removed := 0
 	while names.size() > keep:
-		DirAccess.remove_absolute(dir.path_join(names.pop_front()))
-		removed += 1
+		var path := dir.path_join(names.pop_front())
+		if DirAccess.remove_absolute(path) == OK:
+			var base := path.trim_suffix(".json")
+			for suffix: String in [".report.json", ".feedback.json"]:
+				var sidecar: String = base + suffix
+				if FileAccess.file_exists(sidecar):
+					DirAccess.remove_absolute(sidecar)
+			removed += 1
 	return removed
 
 
@@ -172,7 +194,12 @@ static func make_path(scenario_id: String, difficulty: String, dir := REPLAY_DIR
 	var dt := Time.get_datetime_dict_from_system()
 	var stamp := "%04d%02d%02d_%02d%02d%02d" % [dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second]
 	var safe := scenario_id.validate_filename().replace(" ", "_")
-	return dir.path_join("%s_%s_%s.json" % [stamp, safe, difficulty])
+	var path := dir.path_join("%s_%s_%s.json" % [stamp, safe, difficulty])
+	var sequence := 1
+	while FileAccess.file_exists(path):
+		path = dir.path_join("%s_%s_%s_%03d.json" % [stamp, safe, difficulty, sequence])
+		sequence += 1
+	return path
 
 
 ## 입력 프레임 배열(틱 = 인덱스 + start_tick) → 델타 [{tick, in}]. 첫 프레임은 전체, 이후 바뀐 키만.

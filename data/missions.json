@@ -1,0 +1,17 @@
+{
+  "day_shift_01": {
+    "layout": "default", "duration_s": 420,
+    "orders": [
+      {"from_zone": "warehouse", "to_zone": "truck_bay", "count": 3},
+      {"from_zone": "loading_dock", "to_zone": "warehouse", "count": 2}
+    ]
+  },
+  "night_shift_01": {
+    "layout": "dock_only", "duration_s": 420,
+    "orders": [{"from_zone": "loading_dock", "to_zone": "warehouse", "count": 3}]
+  },
+  "demo_short": {
+    "layout": "default", "duration_s": 180,
+    "orders": [{"from_zone": "warehouse", "to_zone": "truck_bay", "count": 2}]
+  }
+}

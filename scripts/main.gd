@@ -2,27 +2,34 @@ extends Node3D
 ## 메인 조립 씬. 난이도 로드·시계 리셋 후, 각 자리(World, Forklift, Npcs, Directors/*, CameraRig, Hud)의
 ## 노드에 setup(main)이 있으면 호출한다(덕 타이핑). 다른 트랙은 자기 씬을 자리에 끼워 넣기만 하면 된다.
 
-const SLOTS := ["World", "Forklift", "Npcs", "Directors/HazardDirector", "Directors/Shift",
-	"Directors/Recorder", "CameraRig", "Hud"]
+const SLOTS := ["World", "Forklift", "Npcs", "Directors/HazardDirector", "Directors/Recorder",
+	"CameraRig", "Directors/Shift", "Hud"]
 
 ## 맵 교체 전 기본 스폰(앞액슬 지면점).
 const DEFAULT_SPAWN := Transform3D.IDENTITY
 ## 임시 카메라 위치(지게차 로컬: 오른쪽 뒤 위).
 const PLACEHOLDER_CAMERA_OFFSET := Vector3(-3.0, 3.2, -5.5)
 
-
 func _ready() -> void:
 	GameConfig.load_difficulty()
 	SimClock.reset()
 	EventBus.clear_log()
+	if GameConfig.scenario_id not in ["", "free_drive"]:
+		var scenario: Dictionary = HazardScenarioLoader.load_all().get(GameConfig.scenario_id, {})
+		if not scenario.is_empty():
+			GameConfig.seed = int(scenario["seed"])
+			NightCycle.set_night(1.0 if scenario["night"] else 0.0, true)
 	place_forklift_at_spawn()
 	place_placeholder_camera()
 	for path in SLOTS:
 		var slot := get_node_or_null(path)
 		if slot == null:
 			continue
-		# 자리 노드 자체 또는 그 바로 아래 인스턴스가 setup을 가질 수 있다.
-		for n in [slot] + slot.get_children():
+		# 자리 노드가 자기 하위 부품을 초기화한다. 컨테이너인 경우에만 자식 씬을 찾는다.
+		if slot.has_method("setup"):
+			slot.call("setup", self)
+			continue
+		for n in slot.get_children():
 			if n.has_method("setup"):
 				n.call("setup", self)
 

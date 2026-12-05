@@ -1,0 +1,17 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://excavator/scripts/site.gd" id="1"]
+[ext_resource type="Script" path="res://excavator/scripts/player.gd" id="2"]
+
+[node name="RiversideWorks" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Excavator" type="CharacterBody3D" parent="."]
+position = Vector3(0, 0, 5.2)
+script = ExtResource("2")
+
+[node name="OrbitCamera" type="Camera3D" parent="."]
+current = true
+fov = 47.0
+near = 0.30
+far = 155.0

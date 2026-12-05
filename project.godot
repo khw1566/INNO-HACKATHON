@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="INNO Forklift Safety"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/lobby.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 
 [autoload]
@@ -20,6 +20,7 @@ SimClock="*res://scripts/core/sim_clock.gd"
 EventBus="*res://scripts/core/event_bus.gd"
 GameConfig="*res://scripts/core/game_config.gd"
 NightCycle="*res://scripts/night/night_cycle.gd"
+SceneFlow="*res://scripts/ui/scene_flow.gd"
 
 [display]
 

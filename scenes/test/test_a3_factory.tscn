@@ -13,3 +13,7 @@ script = ExtResource("2_spawner")
 
 [node name="HazardDirector" parent="Directors" index="0"]
 script = ExtResource("3_director")
+auto_start = true
+
+[node name="Shift" parent="Directors" index="1"]
+enabled = false

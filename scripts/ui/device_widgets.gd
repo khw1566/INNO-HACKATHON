@@ -18,8 +18,8 @@ class SegDisplay extends Control:
 	var text := ""
 	var cell := Vector2(13, 24)
 	var gap := 4.0
-	var on_color := Color("#1c2a1a")
-	var off_color := Color(0.11, 0.17, 0.10, 0.11)
+	var on_color := UiKit.LCD_INK
+	var off_color := Color(0.95, 0.65, 0.23, 0.12)
 
 	func configure(new_pattern: String, new_cell: Vector2) -> SegDisplay:
 		pattern = new_pattern
@@ -89,8 +89,8 @@ class CellBar extends Control:
 	var cell_size := Vector2(9, 12)
 	var gap := 3.0
 	var fraction := 0.0
-	var on_color := Color("#1c2a1a")
-	var off_color := Color(0.11, 0.17, 0.10, 0.14)
+	var on_color := UiKit.LCD_INK
+	var off_color := Color(0.95, 0.65, 0.23, 0.14)
 
 	func configure(count: int, new_size: Vector2) -> CellBar:
 		cells = count
@@ -153,7 +153,7 @@ class LcdGlass extends Control:
 			draw_line(Vector2(0, y), Vector2(size.x, y), Color(0, 0.08, 0, 0.07), 1.0)
 			y += 3.0
 		var glare := PackedVector2Array([Vector2(0, 0), Vector2(size.x * 0.46, 0), Vector2(0, size.y * 0.55)])
-		draw_colored_polygon(glare, Color(1, 1, 1, 0.10))
+		draw_colored_polygon(glare, Color(1, 1, 1, 0.035))
 
 
 ## 큰 원형 다이얼 외형. 안쪽 얼굴 위에 장비도를 올린다.

@@ -7,6 +7,8 @@ const STOP_SPEED := 0.15
 const NEAR_M := 1.5
 const ALERT_M := 8.0
 
+@export var auto_start := true
+
 var scenario_id := ""
 var running := false
 var _spawner: NpcSpawner
@@ -37,7 +39,8 @@ func _ready() -> void:
 func setup(_main: Node = null) -> void:
 	_spawner = get_tree().get_first_node_in_group(NpcSpawner.GROUP_SPAWNER) as NpcSpawner
 	_forklift = get_tree().get_first_node_in_group(Contracts.GROUP_FORKLIFT) as Node3D
-	_start_configured.call_deferred()
+	if auto_start:
+		_start_configured.call_deferred()
 
 
 func _start_configured() -> void:
