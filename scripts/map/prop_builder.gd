@@ -205,6 +205,8 @@ static func place_glb(parent: Node, path: String, node_name: String, xf: Transfo
 		k.box(Vector3(0, fallback_size.y * 0.5, 0), fallback_size, fallback_color)
 		root = Node3D.new()
 		k.to_instance(root, "Fallback")
+	if ok:
+		use_vertex_colors(root)
 	root.name = node_name
 	root.set_meta("reuse_ok", ok)
 	root.transform = xf
@@ -215,6 +217,24 @@ static func place_glb(parent: Node, path: String, node_name: String, xf: Transfo
 			root.scale = Vector3.ONE * (fit / s)
 	parent.add_child(root)
 	return root
+
+
+## 정점 색으로만 칠해진 재사용 GLB는 임포트 재질이 정점 색을 쓰지 않아 흰색으로 보인다.
+## 텍스처 없는 표면 중 정점 색이 있는 재질을 정점 색 알베도로 켠다(공유 리소스라 한 번만 바뀐다).
+static func use_vertex_colors(root: Node) -> void:
+	var meshes: Array[Node] = root.find_children("*", "MeshInstance3D", true, false)
+	if root is MeshInstance3D:
+		meshes.append(root)
+	for node in meshes:
+		var mesh := (node as MeshInstance3D).mesh as ArrayMesh
+		if mesh == null:
+			continue
+		for surface in mesh.get_surface_count():
+			var material := mesh.surface_get_material(surface) as BaseMaterial3D
+			if material == null or material.vertex_color_use_as_albedo or material.albedo_texture:
+				continue
+			if mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR:
+				material.vertex_color_use_as_albedo = true
 
 
 ## 노드 하위 메시 전체의 로컬 AABB(루트 변환 제외).

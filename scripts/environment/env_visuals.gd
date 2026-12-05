@@ -7,8 +7,11 @@ const CABLE_COLOR := Color("#1d1f21")
 const DRUM_COLORS := [Color("#2d5d8a"), Color("#a8382c"), Color("#3f7a46")]
 const VAPOR_COLOR := Color(0.72, 0.86, 0.55, 0.16)
 const POST_COLOR := Color("#e8b829")
-## 시각 안개 상한(약 5 m 가시거리). 판정은 모델의 실제 가시거리(최저 2 m)로 하고, 추적 카메라에서 차체가 보이도록 화면만 제한한다.
-const MAX_VISUAL_DENSITY := 0.6
+## 시각 안개 상한. 판정은 모델의 실제 가시거리(최저 2 m)로 하고, 화면은 가까운 차체와 주변 10 m 남짓이 읽히는 선까지만 흐린다.
+const MAX_VISUAL_DENSITY := 0.07
+## 화면 안개가 목표 밀도를 따라가는 시간 상수(초)와 이벤트 종료 후 걷히는 시간(초).
+const FOG_SMOOTH_S := 1.5
+const FOG_RELEASE_S := 3.0
 const FOG_COLORS := {"sea_fog": Color("#c3cbd0"), "dust": Color("#b79f78")}
 
 
@@ -104,10 +107,15 @@ static func flash(parent: Node, pos: Vector3, arc: bool) -> void:
 
 
 ## 해무·분진. WorldEnvironment 안개를 가시거리에 맞추고 원래 값을 돌려준다.
+## 화면은 가시거리 진행도(로그 척도)에 따라 서서히 짙어지고, 실시간으로 부드럽게 따라가 갑자기 바뀌지 않는다.
 class Fog:
 	extends RefCounted
 	var _env: Environment
+	var _tree: SceneTree
 	var _saved: Dictionary = {}
+	var _base_density := 0.0
+	var _density := 0.0
+	var _last_ms := 0
 
 	func attach(tree: SceneTree) -> bool:
 		var scene := tree.current_scene if tree.current_scene else tree.root
@@ -119,27 +127,54 @@ class Fog:
 		if world == null or world.environment == null:
 			return false
 		_env = world.environment
+		_tree = tree
 		_saved = {"enabled": _env.fog_enabled, "density": _env.fog_density, "color": _env.fog_light_color,
 			"sky": _env.fog_sky_affect}
+		_base_density = _env.fog_density if _env.fog_enabled else 0.0
+		_density = _base_density
+		_last_ms = Time.get_ticks_msec()
 		return true
 
-	## 가시거리 V(m)에서 대비 5%가 남도록 지수 안개 밀도 ≈ 3 / V.
-	func apply(visibility_m: float, kind: String) -> void:
+	## start_m(시작 가시거리)에서 low_m(최저)까지의 로그 진행도를 화면 밀도 0~MAX로 옮긴다.
+	func apply(visibility_m: float, kind: String, start_m := 60.0, low_m := 2.0) -> void:
 		if _env == null:
 			return
+		var span := log(maxf(start_m, low_m + 0.01) / maxf(low_m, 0.1))
+		var progress := clampf(log(maxf(start_m, 0.1) / maxf(visibility_m, 0.1)) / span, 0.0, 1.0)
+		progress = smoothstep(0.0, 1.0, progress)
+		var target := lerpf(_base_density, maxf(_base_density, MAX_VISUAL_DENSITY), progress)
+		var now := Time.get_ticks_msec()
+		var dt := clampf(float(now - _last_ms) / 1000.0, 0.0, 0.25)
+		_last_ms = now
+		_density = lerpf(_density, target, 1.0 - exp(-dt / FOG_SMOOTH_S))
 		_env.fog_enabled = true
-		_env.fog_density = clampf(3.0 / maxf(visibility_m, 0.5), 0.0, MAX_VISUAL_DENSITY)
-		_env.fog_light_color = FOG_COLORS.get(kind, FOG_COLORS["sea_fog"])
-		_env.fog_sky_affect = 1.0
+		_env.fog_density = _density
+		var color: Color = FOG_COLORS.get(kind, FOG_COLORS["sea_fog"])
+		var share := clampf(_density / MAX_VISUAL_DENSITY, 0.0, 1.0)
+		_env.fog_light_color = (_saved["color"] as Color).lerp(color, share) if _saved["enabled"] else color
+		_env.fog_sky_affect = lerpf(float(_saved["sky"]) if _saved["enabled"] else 0.0, 0.85, share)
 
+	## 원래 안개로 서서히 되돌린다.
 	func release() -> void:
 		if _env == null:
 			return
-		_env.fog_enabled = _saved["enabled"]
-		_env.fog_density = _saved["density"]
-		_env.fog_light_color = _saved["color"]
-		_env.fog_sky_affect = _saved["sky"]
+		var env := _env
+		var saved := _saved
 		_env = null
+		if _tree == null or not is_instance_valid(_tree.root):
+			_restore(env, saved)
+			return
+		var tween := _tree.create_tween()
+		tween.set_parallel(true)
+		tween.tween_property(env, "fog_density", float(saved["density"]) if saved["enabled"] else 0.0, FOG_RELEASE_S)
+		tween.tween_property(env, "fog_sky_affect", float(saved["sky"]) if saved["enabled"] else 0.0, FOG_RELEASE_S)
+		tween.chain().tween_callback(_restore.bind(env, saved))
+
+	static func _restore(env: Environment, saved: Dictionary) -> void:
+		env.fog_enabled = saved["enabled"]
+		env.fog_density = saved["density"]
+		env.fog_light_color = saved["color"]
+		env.fog_sky_affect = saved["sky"]
 
 
 static func _cylinder(radius: float, height: float, color: Color) -> MeshInstance3D:

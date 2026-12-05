@@ -6,6 +6,8 @@ const RECEIVER_LAYER := 1 << 11
 const PIXELS_PER_METER := 36.0
 const MAX_TEXTURE_SIDE := 2048.0
 const PROJECTION_DEPTH := 0.28
+const SUPERSAMPLE := 2
+const TILE_OVERLAP_M := 0.05
 
 var _bounds := Rect2()
 var _quads: Array[PackedVector2Array] = []
@@ -39,22 +41,48 @@ func attach(parent: Node3D, label: String, surface_y: float) -> void:
 		return
 	# 패딩으로 텍스처 밖과 아틀라스 경계에서 선 색이 번지지 않게 한다.
 	var region := _bounds.grow(0.15)
-	var density := minf(PIXELS_PER_METER, MAX_TEXTURE_SIDE / maxf(region.size.x, region.size.y))
-	var pixels := Vector2i(ceili(region.size.x * density), ceili(region.size.y * density))
-	var image := Image.create_empty(pixels.x, pixels.y, false, Image.FORMAT_RGBA8)
-	var scale := Vector2(pixels) / region.size
+	# 넓은 구역은 여러 장의 데칼로 나눠 해상도 상한에 걸려 선이 1~2픽셀로 깨지지 않게 한다.
+	var tile_m := MAX_TEXTURE_SIDE / PIXELS_PER_METER
+	var tiles := Vector2i(ceili(region.size.x / tile_m), ceili(region.size.y / tile_m))
+	var step := region.size / Vector2(tiles)
+	for tx in tiles.x:
+		for tz in tiles.y:
+			var cell := Rect2(region.position + step * Vector2(tx, tz), step).grow(TILE_OVERLAP_M)
+			var suffix := "" if tiles == Vector2i.ONE else "_%d_%d" % [tx, tz]
+			_attach_tile(parent, label + suffix, surface_y, cell)
+
+
+func _attach_tile(parent: Node3D, label: String, surface_y: float, cell: Rect2) -> void:
+	var pixels := Vector2i(ceili(cell.size.x * PIXELS_PER_METER), ceili(cell.size.y * PIXELS_PER_METER))
+	pixels = pixels.min(Vector2i(int(MAX_TEXTURE_SIDE), int(MAX_TEXTURE_SIDE)))
+	# 2배로 그린 뒤 줄여 사선 가장자리를 부드럽게 한다(계단·끊김 방지).
+	var big := pixels * SUPERSAMPLE
+	var image := Image.create_empty(big.x, big.y, false, Image.FORMAT_RGBA8)
+	var scale := Vector2(big) / cell.size
+	var drawn := false
 	for index in _quads.size():
 		var points := PackedVector2Array()
+		var box := Rect2(_quads[index][0], Vector2.ZERO)
 		for point in _quads[index]:
-			points.append((point - region.position) * scale)
+			box = box.expand(point)
+			points.append((point - cell.position) * scale)
+		if not box.intersects(cell):
+			continue
 		_fill_quad(image, points, _colors[index])
+		drawn = true
+	if not drawn:
+		return
+	# 투명 픽셀에 이웃 색을 채운 뒤 줄여야 반투명 가장자리가 검게 물들지 않는다.
 	image.fix_alpha_edges()
+	image.resize(pixels.x, pixels.y, Image.INTERPOLATE_TRILINEAR)
+	image.fix_alpha_edges()
+	image.generate_mipmaps()
 
 	var decal := Decal.new()
 	decal.name = label
-	var center := region.get_center()
+	var center := cell.get_center()
 	decal.position = Vector3(center.x, surface_y, center.y)
-	decal.size = Vector3(region.size.x, PROJECTION_DEPTH, region.size.y)
+	decal.size = Vector3(cell.size.x, PROJECTION_DEPTH, cell.size.y)
 	decal.texture_albedo = ImageTexture.create_from_image(image)
 	decal.cull_mask = RECEIVER_LAYER
 	decal.normal_fade = 0.85

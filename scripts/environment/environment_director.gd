@@ -208,7 +208,8 @@ func _update_fog() -> void:
 	if _fog == null or not _models.has(_fog_owner):
 		return
 	var m: EnvHazardModel = _models[_fog_owner]
-	_fog.apply(m.visibility_at(float(SimClock.tick - m.start_tick) / Contracts.PHYSICS_HZ), str(m.params["kind"]))
+	_fog.apply(m.visibility_at(float(SimClock.tick - m.start_tick) / Contracts.PHYSICS_HZ), str(m.params["kind"]),
+		float(m.params.get("start_visibility_m", 60.0)), float(m.params.get("min_visibility_m", 2.0)))
 
 
 func _recording() -> bool:

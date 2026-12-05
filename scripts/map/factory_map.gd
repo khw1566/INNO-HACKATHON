@@ -1154,6 +1154,7 @@ func _multimesh_glb(parent: Node, path: String, node_name: String, xfs: Array[Tr
 	if ps == null:
 		return root
 	var inst := ps.instantiate() as Node3D
+	PropBuilder.use_vertex_colors(inst)
 	for mi in inst.find_children("*", "MeshInstance3D", true, false):
 		var mesh_inst := mi as MeshInstance3D
 		if mesh_inst.mesh == null:

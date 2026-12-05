@@ -107,11 +107,11 @@ func _cab(kit: PropBuilder.Kit) -> void:
 	])
 	_profile(kit, silhouette, 1.20, 0.115, Vector2(1.23, 1.87), paint)
 	kit.box(Vector3(0.15, 0.71, 0), Vector3(0.30, 0.31, 2.21), black)
-	kit.box(Vector3(0.045, 0.80, 0), Vector3(0.09, 0.13, 2.11), steel)
+	kit.box(Vector3(0.035, 0.80, 0), Vector3(0.09, 0.13, 2.11), steel)
 	kit.box(Vector3(0.027, 1.42, 0), Vector3(0.055, 0.62, 1.67), black)
 	for y in [1.20, 1.33, 1.46, 1.59]:
 		kit.box(Vector3(0.002, y, 0), Vector3(0.010, 0.037, 1.57), steel)
-	kit.box(Vector3(-0.005, 0.75, 0), Vector3(0.012, 0.11, 0.40), alloy)
+	kit.box(Vector3(-0.017, 0.75, 0), Vector3(0.012, 0.11, 0.40), alloy)
 	kit.box(Vector3(-0.006, 1.62, 0), Vector3(0.016, 0.15, 0.15), alloy)
 
 	# The windshield follows the cab's flat lower lip and sloped upper face.
@@ -164,7 +164,9 @@ func _cargo(kit: PropBuilder.Kit) -> void:
 			timber.lerp(seam, [0.0, 0.10, 0.055, 0.18][board % 4]))
 	kit.box(Vector3(BED_START + 0.067, 2.55, 0), Vector3(0.134, 2.60, 2.50), ivory)
 	kit.box(Vector3(BED_START + 0.145, 2.54, 0), Vector3(0.025, 2.35, 2.27), interior)
-	kit.box(Vector3(mid, ROOF - 0.06, 0), Vector3(10, 0.13, 0.14), steel)
+	# 지붕 용마루는 앞 격벽과 뒤 상부 프레임 사이에만 둔다(끝면이 겹치면 Z파이팅).
+	kit.box(Vector3((BED_START + 0.134 + BODY_LENGTH - 0.114) * 0.5, ROOF - 0.06, 0),
+		Vector3(BODY_LENGTH - 0.114 - BED_START - 0.134, 0.13, 0.14), steel)
 	for side in [-1, 1]:
 		kit.box(Vector3(mid, 1.095, side * 1.243), Vector3(9.94, 0.082, 0.025), alloy)
 		for x in [3.18, 6.70, 9.10, 12.26]:

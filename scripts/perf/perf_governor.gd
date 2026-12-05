@@ -57,6 +57,11 @@ func _apply_shadow_casters(scope: Node, reduce: bool) -> void:
 			geometry.set_meta(AUTHORED_CAST_SHADOW, geometry.cast_shadow)
 		var authored: int = geometry.get_meta(AUTHORED_CAST_SHADOW)
 		var off := reduce and (_is_small(geometry) or scenery.any(func(n: Node) -> bool: return n.is_ancestor_of(geometry)))
+		# 그림자 전용 대리 메시(나무 수관 구 등)는 그림자를 끄면 흰 구가 그대로 보이므로 숨긴다.
+		if authored == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			geometry.visible = not off
+			continue
 		geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if off else authored as GeometryInstance3D.ShadowCastingSetting
 
 
