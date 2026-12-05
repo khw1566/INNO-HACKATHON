@@ -140,7 +140,7 @@ GPU가 병목이다. CPU 작업(물리+스크립트 약 5 ms)은 GPU 시간 안�
 
 ### 적용한 변경
 
-- 배경 소나무를 그루당 약 7,500 삼각형으로 줄인다(`PropBuilder.simplified_mesh`, Godot LOD 생성기 인덱스 사용, `factory_map.gd` `PINE_TRIANGLES`). Scenery 삼각형 516k→약 410k. 3,500까지 줄이면 잎이 찢어져 보여 7,500으로 정했다.
+- 배경 소나무를 그루당 약 7,500 삼각형으로 줄인다(`PropBuilder.simplified_mesh`, Godot LOD 생성기 인덱스 사용, `factory_map.gd` `PINE_TRIANGLES`). 배경 삼각형이 약 14만 개 줄어든다(18그루 × 약 7,800). 3,500까지 줄이면 잎이 찢어져 보여 7,500으로 정했다.
 - 안티에일리어싱 옵션에 FXAA를 추가하고 기본값으로 했다(`lobby_settings.gd`). 2× MSAA 이상은 설정에서 고를 수 있다. 저장된 설정의 번호가 하나씩 밀린다(이 PC에는 저장 파일이 없었다).
 - 지게차 셰이더의 3방향 혼합을 한 방향으로 줄이는 시험은 측정 흔들림 안이라 되돌렸다.
 
