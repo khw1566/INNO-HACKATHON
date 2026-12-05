@@ -2,7 +2,12 @@ class_name HazardScenarioLoader
 extends RefCounted
 
 const PATH := "res://data/scenarios.json"
-const TYPES := ["pedestrian_cross", "phone", "intruder", "tip_risk_bait", "blocked_aisle", "night_start"]
+const TYPES := ["pedestrian_cross", "phone", "intruder", "tip_risk_bait", "blocked_aisle", "night_start",
+	"environment", "dock_hazard"]
+## A7 환경 사고(EnvironmentDirector에 위임). params.event_id로 고른다.
+const ENV_EVENTS := ["E06", "E07", "E08"]
+const DOCK_FLAGS := ["plate_secured", "truck_chocked"]
+const DOCK_TRIGGERS := ["plate_entry", "bed_entry", "approach"]
 const TRIGGERS := ["time", "zone_enter", "load_picked", "load_delivered", "random", "after_event"]
 
 
@@ -33,6 +38,9 @@ static func validate(data: Variant) -> String:
 			return "%s: seed와 duration_s를 확인하세요." % scenario_id
 		if not scenario.get("events") is Array:
 			return "%s: events 배열이 필요합니다." % scenario_id
+		var stacked: Variant = scenario.get("stacked_cargo", {})
+		if not stacked is Dictionary or (not stacked.is_empty() and (not _text(stacked.get("from_zone")) 				or not _integer(stacked.get("count", 1), 1))):
+			return "%s: stacked_cargo(from_zone, count)를 확인하세요." % scenario_id
 		var ids := {}
 		var dependencies := {}
 		for event in scenario["events"]:
@@ -104,6 +112,18 @@ static func _valid_params(type: String, p: Dictionary) -> bool:
 		return _text(p.get("spawn_source")) and _text(p.get("target_zone"))
 	if type == "blocked_aisle":
 		return _text(p.get("zone_id")) and p.get("blocker", "worker_crouching") in ["worker_crouching", "boxes"]
+	if type == "environment":
+		return p.get("event_id") in ENV_EVENTS
+	if type == "dock_hazard":
+		for key in DOCK_FLAGS:
+			if p.has(key) and not p[key] is bool:
+				return false
+		for key in ["slip_speed_kmh", "depart_delay_s"]:
+			if p.has(key) and not _number(p[key]):
+				return false
+		if p.has("secure_after_s") and not _number(p["secure_after_s"], -1.0):
+			return false
+		return p.get("depart_trigger", "plate_entry") in DOCK_TRIGGERS
 	return true
 
 

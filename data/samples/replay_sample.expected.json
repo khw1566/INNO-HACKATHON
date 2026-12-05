@@ -1,15 +1,15 @@
 [
-  ["R08", 15, "warn"],
-  ["R03", 45, "warn"],
-  ["R04", 45, "warn"],
-  ["R08", 60, "warn"],
-  ["R02", 75, "warn"],
-  ["R05", 95, "critical"],
-  ["R05", 95, "critical"],
-  ["R06", 123, "warn"],
-  ["R07", 150, "warn"],
-  ["R10", 160, "warn"],
-  ["R10", 160, "critical"],
-  ["R01", 167, "critical"],
-  ["R09", 175, "info"]
+  ["R08", 15, "warn", "seat_belt_off", "passive"],
+  ["R03", 45, "warn", "tip_risk", "passive"],
+  ["R04", 45, "warn", "raised_fork_speed", "passive"],
+  ["R08", 60, "warn", "overspeed", "passive"],
+  ["R02", 75, "warn", "pedestrian_near_miss", "passive"],
+  ["R05", 95, "critical", "phone_answered", "active"],
+  ["R05", 95, "critical", "phone_movement", "active"],
+  ["R06", 123, "warn", "hazard_stop_delay", "active"],
+  ["R07", 150, "warn", "night_lights_off", "passive"],
+  ["R10", 160, "warn", "rack_collision", "active"],
+  ["R10", 160, "critical", "cargo_fall", "active"],
+  ["R01", 167, "critical", "pedestrian_collision", "active"],
+  ["R09", 175, "info", "fork_not_lowered", "passive"]
 ]

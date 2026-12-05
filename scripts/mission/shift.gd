@@ -4,6 +4,10 @@ extends Node
 const RuleEngine := preload("res://scripts/rules/rule_engine.gd")
 const Progress := preload("res://scripts/mission/shift_progress.gd")
 const Feedback := preload("res://scripts/feedback/feedback_templates.gd")
+const StackedLoad := preload("res://scripts/vehicle/stacked_load.gd")
+## 하차·재탑승 기록(리플레이 이벤트). 재시뮬레이션이 같은 틱에 exit_vehicle/enter_vehicle을 다시 부른다.
+const CAB_ZONE := "forklift_cab"
+const EXIT_MAX_KMH := 1.0
 const MISSION_PATH := "res://data/missions.json"
 const ZONE_NAMES := {"warehouse": "창고", "truck_bay": "트럭", "loading_dock": "하역장"}
 
@@ -71,6 +75,7 @@ func begin() -> void:
 		if slot:
 			_cargo_source[id] = str(slot.get_meta("zone_id"))
 			_cargo_slot[id] = slot
+	_place_stacked_cargo()
 	_update_target()
 	_rules = RuleEngine.new(GameConfig.difficulty)
 	running = true
@@ -81,6 +86,8 @@ func begin() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if Input.is_action_just_pressed("exit_vehicle"):
+		toggle_seat()
 	if _duration > 0.0 and SimClock.tick - _recorder.start_tick >= roundi(_duration * Contracts.PHYSICS_HZ):
 		request_end("time")
 
@@ -113,13 +120,52 @@ func _on_load(event: Dictionary) -> void:
 			_carried = id
 			_cargo_slot.erase(id)
 		"dropped", "fell":
-			_carried = ""
+			# E03 다단 화물은 상단 박스만 떨어지고 팔레트는 포크에 남는다.
+			if not bool(event.get("partial", false)):
+				_carried = ""
 		"delivered":
 			var slot: Marker3D = _slots.get(event.get("slot_id", ""))
 			if slot:
 				_cargo_slot[id] = slot
 				_credit_delivery(id, str(slot.get_meta("zone_id")))
 	_update_target()
+
+
+## 시나리오 stacked_cargo: 바닥 슬롯 화물을 같은 cargo_id의 다단 화물(E03)로 바꾼다. 랙 슬롯은 위 보에 닿아 쓰지 않는다.
+func _place_stacked_cargo() -> void:
+	var scenario: Dictionary = HazardScenarioLoader.load_all().get(_scenario, {})
+	var spec: Dictionary = scenario.get("stacked_cargo", {})
+	var left := int(spec.get("count", 0))
+	if left <= 0:
+		return
+	for id: String in _cargo_slot.keys():
+		var slot: Marker3D = _cargo_slot[id]
+		if left <= 0:
+			break
+		if _cargo_source.get(id) != spec.get("from_zone") or str(slot.get_meta("kind", "")) != "floor":
+			continue
+		for cargo: Node in get_tree().get_nodes_in_group(Contracts.GROUP_CARGO):
+			if str(cargo.get_meta("cargo_id", "")) != id or not cargo is Node3D:
+				continue
+			var parent := cargo.get_parent()
+			var xf := (cargo as Node3D).transform
+			parent.remove_child(cargo)
+			cargo.queue_free()
+			StackedLoad.spawn(parent, id, xf)
+			left -= 1
+			break
+
+
+## 하차/재탑승(E05). 거의 정지했을 때만 내린다. 리플레이에는 운전자 구역 이벤트로 남긴다.
+func toggle_seat() -> void:
+	if not running or not is_instance_valid(_vehicle) or not _vehicle.has_method("exit_vehicle"):
+		return
+	if _vehicle.is_exited():
+		_vehicle.enter_vehicle()
+		EventBus.emit_event(&"zone_entered", {"who": "driver", "zone_id": CAB_ZONE})
+	elif absf(_vehicle.state.speed_kmh) <= EXIT_MAX_KMH:
+		_vehicle.exit_vehicle()
+		EventBus.emit_event(&"zone_exited", {"who": "driver", "zone_id": CAB_ZONE})
 
 
 func _credit_delivery(id: String, zone: String) -> void:

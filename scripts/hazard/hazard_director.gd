@@ -125,6 +125,9 @@ func _begin(spec: Dictionary) -> void:
 	var id: String = spec["id"]
 	var type: String = spec["type"]
 	var params: Dictionary = spec["params"]
+	if type in ["environment", "dock_hazard"]:
+		_begin_delegated(id, type, params)
+		return
 	var timeout := float(params.get("timeout_s", 60.0))
 	var event := {
 		"id": id, "type": type, "params": params, "meta": {}, "started": _elapsed,
@@ -152,6 +155,33 @@ func _begin(spec: Dictionary) -> void:
 		_emit_phone(id, "ring", event["meta"])
 	if type in ["pedestrian_cross", "intruder", "blocked_aisle"] and not event.has("subject") and _active.has(id):
 		_resolve(id, "timeout", {"cause": "missing_map_marker"})
+
+
+## A7: 환경 사고(E06~E08)는 EnvironmentDirector가, 도크 사고(E02)는 맵의 도크가 직접 판정하고 이벤트를 보낸다.
+## 여기서는 시작·설정만 맡고 _active에 넣지 않는다(기본 처리 경로가 avoided로 닫지 않도록). after_event는 시작 시점부터 센다.
+func _begin_delegated(id: String, type: String, params: Dictionary) -> void:
+	if type == "environment":
+		var env := get_tree().get_first_node_in_group("environment_director")
+		if env == null or not env.has_method("start_event"):
+			push_warning("환경 디렉터가 없어 '%s'를 건너뜁니다." % id)
+		else:
+			var model_params := params.duplicate(true)
+			model_params.erase("event_id")
+			env.call("start_event", {"id": id, "event_id": params["event_id"], "params": model_params})
+	else:
+		var dock: Node = null
+		for site in get_tree().get_nodes_in_group("accident_site"):
+			if str(site.get_meta("event_id", "")) == "E02" and site.has_method("configure"):
+				dock = site
+				break
+		if dock == null:
+			push_warning("도크 사고 현장이 없어 '%s'를 건너뜁니다." % id)
+		else:
+			dock.call("configure", params)
+	for pending in _pending:
+		var trigger: Dictionary = pending["event"]["trigger"]
+		if trigger["kind"] == "after_event" and trigger["event_id"] == id:
+			pending["due"] = _elapsed + _ticks(trigger.get("delay_s", 0.0))
 
 
 func _place_subject(event: Dictionary) -> void:

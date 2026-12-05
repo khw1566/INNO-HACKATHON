@@ -16,6 +16,7 @@ var _vehicle: Node
 var _clock: Node
 var _recording_start := 0
 var _index := 0
+var _seat_events: Dictionary = {}  # 상대 틱 → [zone_exited|zone_entered]
 
 
 func _ready() -> void:
@@ -48,6 +49,7 @@ func start(replay: Dictionary) -> bool:
 		return false
 	error = ""
 	_recording_start = int(_player.header.get("start_tick", 0))
+	_index_seat_events()
 	_index = 0
 	checked = 0
 	mismatches.clear()
@@ -66,6 +68,25 @@ func start(replay: Dictionary) -> bool:
 func _inject_input(tick: int) -> void:
 	if tick >= _recording_start:
 		_vehicle.call("set_input_override", _player.input_at(tick - _recording_start))
+		_apply_seat_events(tick - _recording_start)
+
+
+## A7 E05: 하차·재탑승은 입력 스트림에 없으므로 녹화된 운전자 구역 이벤트(shift.gd)로 같은 틱에 다시 부른다.
+func _apply_seat_events(rel_tick: int) -> void:
+	for signal_name: String in _seat_events.get(rel_tick, []):
+		_vehicle.call("exit_vehicle" if signal_name == "zone_exited" else "enter_vehicle")
+
+
+func _index_seat_events() -> void:
+	_seat_events.clear()
+	if not _vehicle.has_method("exit_vehicle"):
+		return
+	for event: Dictionary in _player.events:
+		if event.get("who") == "driver" and event.get("zone_id") == "forklift_cab":
+			var tick := int(event.get("tick", -1))
+			if not _seat_events.has(tick):
+				_seat_events[tick] = []
+			_seat_events[tick].append(str(event.get("signal", "")))
 
 
 func _physics_process(_delta: float) -> void:

@@ -6,6 +6,7 @@ const Devices = preload("res://scripts/ui/device_widgets.gd")
 const Lobby = preload("res://scripts/ui/lobby.gd")
 const Mock = preload("res://scripts/ui/mock_data.gd")
 const Timeline = preload("res://scripts/ui/review_timeline.gd")
+const JUDGMENT_LABELS := {"passive": "수동", "active": "능동"}
 
 var violations: Array[Dictionary] = []
 var violation_list: ItemList
@@ -53,7 +54,12 @@ func _ready() -> void:
 	list_panel.add_child(violation_list)
 	for item in violations:
 		var severity := str(item.get("severity", "info"))
-		var index := violation_list.add_item("%s   %s   %s" % [time_text(float(item.get("t", float(item.get("tick", 0)) / Contracts.PHYSICS_HZ))), Kit.severity_text(severity), item.get("title", "")])
+		var title := str(item.get("title", ""))
+		var judgment: String = JUDGMENT_LABELS.get(item.get("judgment_type", ""), "")
+		if not judgment.is_empty():
+			title = "[%s] %s" % [judgment, title]
+		var time := time_text(float(item.get("t", float(item.get("tick", 0)) / Contracts.PHYSICS_HZ)))
+		var index := violation_list.add_item("%s   %s   %s" % [time, Kit.severity_text(severity), title])
 		violation_list.set_item_custom_fg_color(index, Kit.severity_color(severity))
 		violation_list.set_item_tooltip(index, str(item.get("detail", "")))
 	if violations.is_empty():

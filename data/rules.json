@@ -4,15 +4,20 @@
   "score": {"start": 100, "critical": 20, "warn": 6, "info": 2, "bonus_delivery": 2, "bonus_clean_hazard": 3},
   "grades": [[95, "S"], [85, "A"], [70, "B"], [50, "C"], [0, "D"]],
   "rules": {
-    "R01": {"title": "보행자 충돌", "severity": "critical"},
-    "R02": {"title": "보행자 근접 통과", "severity": "warn", "distance_m": 1.5, "speed_kmh": 3.0, "horn_window_s": 3.0},
-    "R03": {"title": "전도 위험", "severity": "warn", "tip_risk_warn": 0.8},
-    "R04": {"title": "급조작", "severity": "warn", "lateral_accel": 3.2, "turn_min_speed_kmh": 4.5, "turn_hold_s": 0.5, "raised_fork_m": 0.5, "raised_speed_kmh": 6.5, "raised_hold_s": 0.8},
-    "R05": {"title": "운전 중 휴대폰 사용", "severity": "critical", "move_speed_kmh": 0.5, "call_s": 10},
-    "R06": {"title": "돌발 접근 대처 지연", "severity": "warn", "stop_within_s": 3.0, "distance_m": 6.0, "stop_speed_kmh": 0.3},
-    "R07": {"title": "야간 조명 미점등", "severity": "warn", "night_factor": 0.5, "grace_s": 10},
-    "R08": {"title": "기본 안전 수칙", "severity": "warn", "warehouse_speed_kmh": 10, "yard_speed_kmh": 12, "reverse_horn_window_s": 2.0},
-    "R09": {"title": "주차 절차 미준수", "severity": "info", "fork_lowered_m": 0.05},
-    "R10": {"title": "화물 취급 부주의", "severity": "warn", "rack_impulse": 800, "overload_kg": 1500}
+    "R01": {"title": "보행자 충돌", "severity": "critical", "checks": {"pedestrian_collision": "active"}},
+    "R02": {"title": "보행자 근접 통과", "severity": "warn", "distance_m": 1.5, "speed_kmh": 3.0, "horn_window_s": 3.0, "checks": {"pedestrian_near_miss": "passive"}},
+    "R03": {"title": "전도 위험", "severity": "warn", "tip_risk_warn": 0.8, "checks": {"tip_risk": "passive", "tip_over": "active"}},
+    "R04": {"title": "급조작", "severity": "warn", "lateral_accel": 3.2, "turn_min_speed_kmh": 4.5, "turn_hold_s": 0.5, "raised_fork_m": 0.5, "raised_speed_kmh": 6.5, "raised_hold_s": 0.8, "checks": {"fast_turn": "passive", "raised_fork_speed": "passive"}},
+    "R05": {"title": "운전 중 휴대폰 사용", "severity": "critical", "move_speed_kmh": 0.5, "call_s": 10, "checks": {"phone_answered": "active", "phone_movement": "active"}},
+    "R06": {"title": "돌발 접근 대처 지연", "severity": "warn", "stop_within_s": 3.0, "distance_m": 6.0, "stop_speed_kmh": 0.3, "checks": {"hazard_stop_delay": "active"}},
+    "R07": {"title": "야간 조명 미점등", "severity": "warn", "night_factor": 0.5, "grace_s": 10, "checks": {"night_lights_off": "passive"}},
+    "R08": {"title": "기본 안전 수칙", "severity": "warn", "warehouse_speed_kmh": 10, "yard_speed_kmh": 12, "reverse_horn_window_s": 2.0, "checks": {"seat_belt_off": "passive", "overspeed": "passive", "unchecked_reverse": "passive"}},
+    "R09": {"title": "주차 절차 미준수", "severity": "info", "fork_lowered_m": 0.05, "checks": {"fork_not_lowered": "passive", "parking_brake_off": "passive", "engine_left_running": "passive", "vehicle_rollaway": "active"}},
+    "R10": {"title": "화물 취급 부주의", "severity": "warn", "rack_impulse": 800, "overload_kg": 1500, "checks": {"overload": "passive", "rack_collision": "active", "cargo_fall": "active", "stack_top_fall": "active", "ramp_descent_fall": "active"}},
+    "R11": {"title": "시설물 상단 충돌", "severity": "warn", "checks": {"overhead_contact": "active", "facility_damage": "active"}},
+    "R12": {"title": "도크 적재함 진입 절차", "severity": "warn", "checks": {"dock_unsafe_entry": "passive", "truck_bed_fall": "active"}},
+    "R13": {"title": "고압선 접근", "severity": "warn", "checks": {"power_line_approach": "passive", "power_line_arc": "active"}},
+    "R14": {"title": "정전기 착화 위험", "severity": "warn", "checks": {"ungrounded_vapor_entry": "passive", "vapor_ignition": "active"}},
+    "R15": {"title": "저시정 운행", "severity": "warn", "checks": {"low_visibility_driving": "active"}}
   }
 }

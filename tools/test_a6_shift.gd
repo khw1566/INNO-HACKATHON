@@ -111,7 +111,9 @@ func _run() -> void:
 	hud.answer_phone()
 	await _steps(8)
 	_check(recorder.events.any(func(event: Dictionary) -> bool:
-		return event["signal"] == "violation" and event.get("rule_id") == "R05"), "전화 응답이 실시간 위반 알림을 생성함")
+		return event["signal"] == "violation" and event.get("rule_id") == "R05" \
+			and event.get("check_id") == "phone_answered" and event.get("judgment_type") == "active"),
+		"전화 응답이 실시간 능동판정으로 녹화됨")
 	hud.pause_menu.open()
 	hud.pause_menu.confirm("finish")
 	hud.pause_menu.leave()
@@ -130,6 +132,10 @@ func _run() -> void:
 	var index := report["violations"].find_custom(func(item: Dictionary) -> bool: return item["rule_id"] == "R05") as int
 	_check(index >= 0, "결과 보고서에 R05 포함")
 	if index >= 0:
+		var saved_report := ReplayIO.read_report(replay_path)
+		_check(saved_report["violations"][index].get("judgment_type") == "active" \
+			and current_scene.violation_list.get_item_text(index).contains("[능동]"),
+			"저장된 보고서에 판정 유형을 기록하고 결과 화면에 표시함")
 		current_scene.violation_list.select(index)
 		current_scene.open_violation()
 		await scene_changed
@@ -195,6 +201,13 @@ func _check_rollover(main: Node, shift: Node, recorder: ReplayRecorder, flow: No
 	var up := Quaternion(q[0], q[1], q[2], q[3]).normalized() * Vector3.UP
 	_check(absf(up.dot(Vector3.UP)) < 0.20, "리플레이 마지막 스냅샷에 옆으로 쓰러진 자세 저장 (%s)" % up)
 	if tip_index >= 0:
+		var tip: Dictionary = events[tip_index]
+		var report := ReplayIO.read_report(flow.last_replay_path)
+		_check(report.get("violations", []).any(func(item: Dictionary) -> bool:
+			return item.get("rule_id") == "R03" and item.get("check_id") == "tip_over" \
+				and item.get("judgment_type") == "active" and item.get("incident") == {
+					"tick": tip["tick"], "target_id": "forklift", "cause": tip["trigger"], "outcome": "tip_over"}),
+			"전도 기록에 발생 틱과 대상, 원인, 결과가 포함됨")
 		await _check_rollover_playback(flow, replay, int(events[tip_index]["tick"]), live_poses)
 
 

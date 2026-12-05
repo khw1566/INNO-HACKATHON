@@ -213,6 +213,10 @@ static func build_snapshot(tree: SceneTree, vehicle: Node, rel_tick: int, with_c
 		"cargo": ReplayProbe.cargo_snapshot(tree, vs),
 		"night_factor": snappedf(ReplayProbe.night_factor(tree), 0.001),
 	}
+	# A7: 차량 자세가 반영된 마스트 최상단(E01·E06 공통). 환경 판정 모델이 이 값을 그대로 쓴다.
+	if vehicle != null and vehicle.has_method("mast_top_info"):
+		var top: Array = vehicle.call("mast_top_info")["mast_top"]
+		snap["forklift"]["mast_top"] = [snappedf(top[0], 0.001), snappedf(top[1], 0.001), snappedf(top[2], 0.001)]
 	if with_checksum:
 		snap["checksum"] = ReplayChecksum.compute(snap)
 	return snap

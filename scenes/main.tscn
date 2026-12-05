@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://scripts/hazard/hazard_director.gd" id="a3_hazards"]
 [ext_resource type="Script" path="res://scripts/replay/recorder.gd" id="a5_recorder"]
 [ext_resource type="Script" path="res://scripts/mission/shift.gd" id="a6_shift"]
+[ext_resource type="Script" uid="uid://bx8ukatyrpk40" path="res://scripts/environment/environment_director.gd" id="a7_env"]
 [ext_resource type="Script" path="res://scripts/perf/perf_governor.gd" id="a5_quality"]
 [ext_resource type="Script" path="res://scripts/perf/perf_overlay.gd" id="a5_overlay"]
 [ext_resource type="Script" path="res://scripts/core/gameplay_sounds.gd" id="gameplay_sounds"]
@@ -43,6 +44,10 @@ script = ExtResource("a6_shift")
 [node name="Recorder" type="Node" parent="Directors" unique_id=1685565126]
 script = ExtResource("a5_recorder")
 auto_shift = false
+
+[node name="EnvironmentDirector" type="Node" parent="Directors"]
+script = ExtResource("a7_env")
+emit_violations = false
 
 [node name="CameraRig" type="Node3D" parent="." unique_id=1786233743]
 script = ExtResource("5_85g3d")

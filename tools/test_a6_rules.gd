@@ -1,5 +1,5 @@
 extends SceneTree
-## 합성 리플레이를 저장하고 다시 읽어 R01~R10과 위반 병합을 검사한다.
+## 합성 리플레이를 저장하고 다시 읽어 R01~R10의 판정 분류와 병합을 검사한다.
 
 const EngineRules := preload("res://scripts/rules/rule_engine.gd")
 const Fixture := preload("res://tools/make_sample_replay.gd")
@@ -23,7 +23,8 @@ func _initialize() -> void:
 	var errors := 0
 	for item: Array in expected:
 		var index := unmatched.find_custom(func(v: Dictionary) -> bool:
-			return v["rule_id"] == item[0] and absf(v["t"] - item[1]) <= 2.0 and v["severity"] == item[2])
+			return v["rule_id"] == item[0] and absf(v["t"] - item[1]) <= 2.0 and v["severity"] == item[2] \
+				and v.get("check_id") == item[3] and v.get("judgment_type") == item[4])
 		if index < 0:
 			printerr("누락: ", item)
 			errors += 1
