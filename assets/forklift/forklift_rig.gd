@@ -14,6 +14,7 @@ const MAX_STAGE_TRAVEL := 0.75
 const MAX_FORK_TRAVEL := 2.0 * MAX_STAGE_TRAVEL
 const MAX_SIDE_TRAVEL := 0.12
 
+var _mast_tilt := 0.0
 var joints: Dictionary[String, Node3D] = {}
 var lamp_materials: Array[StandardMaterial3D] = []
 var beacon_material: StandardMaterial3D
@@ -203,7 +204,8 @@ func pose_mechanisms(lift: float, tilt: float, shift: float) -> void:
 	var mast := $OuterMast
 	var inner := get_node(INNER) as Node3D
 	var carriage := get_node(CARRIAGE) as Node3D
-	mast.rotation.x = deg_to_rad(-8) * clampf(tilt, -1, 1)
+	_mast_tilt = deg_to_rad(-8) * clampf(tilt, -1, 1)
+	mast.rotation = Vector3(_mast_tilt, 0, 0)  # 출렁임 연출(pose_sway)도 함께 걷어 낸다
 	inner.position.y = travel
 	carriage.position.y = .041 + travel
 	var slide := clampf(shift, -1, 1) * MAX_SIDE_TRAVEL if side_shift_installed else 0.0
@@ -212,6 +214,15 @@ func pose_mechanisms(lift: float, tilt: float, shift: float) -> void:
 	joints["fixed_run"].scale.y = .845 + travel
 	joints["carriage_run"].scale.y = 1.189 - travel
 	_pin_cylinder(MAST + "/LiftCylinder", socket(MAST, "LiftBasePin"), socket(INNER, "LiftRodPin"), .583)
+	for side in ["L", "R"]:
+		_pin_cylinder("TiltCylinder" + side, socket("Chassis", "TiltBasePin_" + side),
+			socket(MAST, "TiltRodPin_" + side), .197)
+
+
+## 렌더 프레임 연출: 마스트를 틸트 각에 더해 앞뒤(pitch)·좌우(roll)로 출렁이게 한다(물리 틱에서 pose_mechanisms가 되돌린다).
+func pose_sway(pitch: float, roll: float) -> void:
+	var mast := $OuterMast as Node3D
+	mast.rotation = Vector3(_mast_tilt + pitch, 0, roll)
 	for side in ["L", "R"]:
 		_pin_cylinder("TiltCylinder" + side, socket("Chassis", "TiltBasePin_" + side),
 			socket(MAST, "TiltRodPin_" + side), .197)

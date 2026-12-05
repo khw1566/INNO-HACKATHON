@@ -19,6 +19,7 @@ const CargoStabilityScript := preload("res://scripts/vehicle/cargo_stability.gd"
 const ParkingWatchScript := preload("res://scripts/vehicle/parking_watch.gd")
 const MastProbeScript := preload("res://scripts/vehicle/mast_probe.gd")
 const ForkWorldProxyScript := preload("res://scripts/vehicle/fork_world_proxy.gd")
+const CosmeticsScript := preload("res://scripts/vehicle/forklift_cosmetics.gd")
 const MAST_TOP_SENSOR_SIZE := Vector3(0.76, 0.12, 0.20)
 
 ## 전도 동작과 쓰러진 자세 표시가 끝나면 한 번 발신.
@@ -63,6 +64,8 @@ var wheels: WheelModelScript
 var fork_body: AnimatableBody3D
 ## 포크·운반 화물을 차체 충돌체로 복제해 트럭·벽·랙에 막히게 한다.
 var world_proxy = ForkWorldProxyScript.new()
+## 차체 쏠림·마스트 출렁임·운반 화물 흔들림 연출(물리 무관).
+var cosmetics: Node
 var proximity_sensor: Area3D
 var fork_sensor: Area3D
 
@@ -123,6 +126,8 @@ func _ready() -> void:
 		add_child(visual)
 	_ensure_parts()
 	_build_fork_body()
+	cosmetics = _part("Cosmetics", CosmeticsScript)
+	cosmetics.setup(self, visual)
 	apply_difficulty()
 	if not GameConfig.difficulty_changed.is_connected(_on_difficulty_changed):
 		GameConfig.difficulty_changed.connect(_on_difficulty_changed)
@@ -397,6 +402,7 @@ func reset_to(xf: Transform3D) -> void:
 	last_input.gear = state.gear
 	_drive_level = 0.0
 	_sounds.stop_engine()
+	cosmetics.reset()
 	_pose_visual(0.0)
 	_sync_fork_body()
 	cargo_stability.reset()
@@ -440,6 +446,7 @@ func apply_snapshot(d: Dictionary) -> void:
 	state.direction = int(flags.get("direction", recorded_direction))
 	state.interlock_reason = str(flags.get("interlock", flags.get("interlock_reason", "")))
 	hydraulics.reset(state.lift, state.tilt, state.side_shift)
+	cosmetics.reset()
 	_pose_visual(0.0)
 	_sync_fork_body()
 
@@ -448,6 +455,7 @@ func apply_snapshot(d: Dictionary) -> void:
 
 func _physics_process(dt: float) -> void:
 	_time += dt
+	cosmetics.restore()
 	if frozen:
 		_update_collision_cooldowns(dt)
 		return
@@ -510,6 +518,7 @@ func _physics_process(dt: float) -> void:
 	# 8. 상태·리그·이벤트
 	_update_state(input, il, steer, dt)
 	_pose_visual(dt)
+	cosmetics.step(dt, load_model.load_mass, fork_height, tipped)
 	_update_collision_cooldowns(dt)
 	_update_proximity(dt)
 	parking_watch.update(dt)
@@ -706,6 +715,16 @@ func _pose_visual(_dt: float) -> void:
 func _process(_delta: float) -> void:
 	if not frozen:
 		_pose_cosmetic()
+		cosmetics.apply(_fork_mount, _cosmetic_loads())
+
+
+func _cosmetic_loads() -> Array:
+	if not load_model.is_attached():
+		return []
+	var out := [[load_model.attached, load_model._rel, 1.0]]
+	if cargo_stability != null and cargo_stability.has_stack_top():
+		out.append([cargo_stability._top, load_model._rel * cargo_stability._top_rel, CosmeticsScript.TOP_SCALE])
+	return out
 
 
 func _pose_cosmetic() -> void:
