@@ -17,14 +17,10 @@ const CALL_COVER_S := 10.0
 const KEYBAR_IDLE_HIDE_S := 5.0
 const ALERT_HOLD_S := 2.0
 const SPEED_LIMIT_WAREHOUSE := 10.0
-const INTERLOCK_TEXT := {
-	"not_seated": "운전석에 앉으세요",
-	"no_engine": "시동을 거세요",
-	"seat_belt": "안전벨트를 매세요",
-	"neutral": "기어 중립",
-	"parking_brake": "주차 브레이크를 확인하세요",
-	"direction_change_moving": "정지한 뒤 방향을 바꾸세요",
-	"tipped_over": "전도로 주행이 차단됐습니다",
+const START_FAILURE_TEXT := {
+	"start_not_seated": "운전석에 앉으세요",
+	"start_neutral": "시동 전 중립으로 바꾸세요",
+	"start_parking_brake": "시동 전 주차 브레이크를 거세요",
 }
 
 ## 문서 4.2 표. 값: true 표시 / false 숨김 / "peek" Tab 누르는 동안 / "idle" 5초 무입력 시 숨김.
@@ -41,14 +37,16 @@ const VISIBILITY := {
 const KEYS_SIMPLE := [
 	["W S", "전진·후진", "W 가속 · S 브레이크\n쉬움 난이도는 시동·벨트·주차가 자동입니다.", "drive"],
 	["A D", "조향", "A 왼쪽 · D 오른쪽\n뒷바퀴로 조향하므로 차체 뒤가 바깥으로 돕니다.", "steer"],
+	["4 5 6", "기어 1–3단", "4 정밀 작업 · 5 저속 이동 · 6 일반 주행", "gear"],
 	["R F", "포크 올리기·내리기", "R 올리기 · F 내리기\n이동할 때는 포크를 바닥 가까이 내립니다.", "lift"],
 	["H", "경적", "사람 근처를 지나거나 후진하기 전에 울립니다.", "horn"],
-	["F1", "시점 전환", "3인칭과 운전석 시점을 전환합니다.", "camera"],
+	["F1", "시점 전환", "F1 3인칭과 운전석 시점 전환\n운전석에서 휠 위로 확대, 아래로 광각, 휠 클릭으로 초기화", "camera"],
 ]
 const KEYS_STANDARD := [
 	["W S", "가속·브레이크", "W 가속 · S 브레이크", "drive"],
 	["A D", "조향", "A 왼쪽 · D 오른쪽 (뒷바퀴 조향)", "steer"],
 	["1 2 3", "전진·중립·후진", "1 전진 · 2 중립 · 3 후진", "direction"],
+	["4 5 6", "기어 1–3단", "4 정밀 작업 · 5 저속 이동 · 6 일반 주행", "gear"],
 	["Space", "주차 브레이크", "정차하면 걸고, 출발 전에 풉니다.", "parking"],
 	["R F", "포크 승강", "R 올리기 · F 내리기", "lift"],
 	["T G", "마스트 기울이기", "T 뒤로 · G 앞으로\n화물을 들고 이동할 때는 뒤로 기울입니다.", "tilt"],
@@ -57,7 +55,7 @@ const KEYS_STANDARD := [
 	["J", "안전벨트", "출발 전에 맵니다.", "belt"],
 	["I K", "시동", "I 키 켜기/끄기 · K 시동 걸기", "key"],
 	["P", "전화 무시", "운전 중 전화가 오면 P로 무시합니다.", "phone"],
-	["F1", "시점 전환", "3인칭과 운전석 시점을 전환합니다.", "camera"],
+	["F1", "시점 전환", "F1 3인칭과 운전석 시점 전환\n운전석에서 휠 위로 확대, 아래로 광각, 휠 클릭으로 초기화", "camera"],
 ]
 
 var main: Node
@@ -67,6 +65,7 @@ var map_node: Node
 var profile := "normal"
 var vis: Dictionary = {}
 var pause_menu: CanvasLayer
+var tutorial_mode := false
 
 # 화면 요소(이름 → Control). 검사 스크립트가 elements로 가시성을 확인한다.
 var elements: Dictionary = {}
@@ -75,6 +74,9 @@ var clock_seg: W.SegDisplay
 var cash_seg: W.SegDisplay
 var tier_seg: W.SegDisplay
 var tier_cells: W.CellBar
+var mission_caption: Label
+var minimap_caption: Label
+var mission_timer: HBoxContainer
 var order_label: Label
 var progress_seg: W.SegDisplay
 var progress_cells: W.CellBar
@@ -89,6 +91,7 @@ var tip_meter: HW.TipMeter
 var speed_seg: W.SegDisplay
 var speedometer: HW.Speedometer
 var dir_lamps: HW.DirLamps
+var gear_label: Label
 var lamps: Dictionary = {}
 var interlock_label: Label
 var interlock_lcd: PanelContainer
@@ -130,6 +133,9 @@ func _ready() -> void:
 	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	screen.theme = Theme.new()
 	screen.theme.default_font = UiKit.ui_font()
+	screen.theme.set_stylebox("panel", "TooltipPanel", UiKit.message_style(UiKit.GOLD, 13, 9))
+	screen.theme.set_color("font_color", "TooltipLabel", UiKit.INK)
+	screen.theme.set_font_size("font_size", "TooltipLabel", 16)
 	add_child(screen)
 	vignette = HW.HazardVignette.new()
 	vignette.name = "Vignette"
@@ -153,15 +159,23 @@ func _ready() -> void:
 
 
 ## main.gd가 호출(덕 타이핑). 차량·미션·맵을 계약 경로로 찾는다.
-func setup(main_node: Node) -> void:
+func setup(main_node: Node, practice := false) -> void:
 	main = main_node
+	tutorial_mode = practice
 	const Settings := preload("res://scripts/ui/lobby_settings.gd")
 	Settings.load_and_apply(get_viewport(), main)
 	set_vehicle(get_tree().get_first_node_in_group(Contracts.GROUP_FORKLIFT))
-	shift = _find_with_method(main.get_node_or_null("Directors/Shift"), "get_hud_data")
+	shift = main if practice else _find_with_method(main.get_node_or_null("Directors/Shift"), "get_hud_data")
 	if shift and shift.has_method("request_end") and shift.get("enabled"):
 		pause_menu.end_shift_requested = shift.request_end
-	map_node = _find_with_method(main.get_node_or_null("World"), "get_minimap_zones")
+	pause_menu.tutorial_mode = practice
+	map_node = main if practice else _find_with_method(main.get_node_or_null("World"), "get_minimap_zones")
+	mission_caption.text = "튜토리얼" if practice else "운반 주문"
+	minimap_caption.text = "연습 코스" if practice else "공장 안내도"
+	mission_timer.visible = not practice
+	_help(order_label, "현재 연습 구간입니다." if practice else "현재 운반 주문입니다. 출발 구역과 적재할 목적지를 표시합니다.")
+	_help(progress_seg, "완료한 구간 수와 전체 구간 수입니다." if practice else "완료한 운반 건수와 전체 주문 수입니다.")
+	_help(progress_cells, progress_seg.tooltip_text)
 	refresh_map()
 	apply_difficulty(GameConfig.difficulty)
 
@@ -214,6 +228,8 @@ func apply_difficulty(name: String) -> void:
 	var alerts: String = str(GameConfig.get_param("hazard_alerts", ""))
 	if alerts != "":
 		vis["vignette"] = alerts == "visual_audio"
+	if tutorial_mode:
+		vis["key_bar"] = true
 	var mode := str(GameConfig.get_param("controls", "standard"))
 	build_key_cards(KEYS_SIMPLE if mode == "simple" else KEYS_STANDARD, mode)
 	minimap.show_npcs = vis["minimap_npcs"]
@@ -249,7 +265,11 @@ func is_element_visible(key: String) -> bool:
 # ---------- 갱신 ----------
 
 func _process(delta: float) -> void:
-	idle_time += delta
+	var bar: Control = elements["key_bar"]
+	if bar.visible and bar.get_global_rect().has_point(screen.get_global_mouse_position()):
+		idle_time = 0.0
+	else:
+		idle_time += delta
 	since_update += delta
 	if since_update >= 1.0 / UPDATE_HZ:
 		since_update = 0.0
@@ -271,7 +291,8 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if (event is InputEventKey and event.pressed) or (event is InputEventMouseButton and event.pressed) or event is InputEventJoypadButton:
+	if event is InputEventMouseMotion or (event is InputEventKey and event.pressed) \
+			or (event is InputEventMouseButton and event.pressed) or event is InputEventJoypadButton:
 		idle_time = 0.0
 
 
@@ -287,6 +308,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## VehicleState 하나로 계기 전부를 갱신한다(테스트에서 직접 호출 가능).
 func update_from_state(st: Contracts.VehicleState) -> void:
+	if profile == "hard" and last_state != null and gear_label.text != "%d단" % st.gear:
+		show_message("기어 %d단" % st.gear, UiKit.GOLD, 1.8)
+	gear_label.text = "%d단" % st.gear
 	last_state = st
 	# 포크 높이: ForkTip 마커 월드 Y(fork_tip_height)를 차량 지면점 기준 높이로.
 	var fork_h := fork_height_above_ground(st)
@@ -305,8 +329,8 @@ func update_from_state(st: Contracts.VehicleState) -> void:
 	set_lamp("headlamp", 1 if st.headlamps else 0)
 	set_lamp("beacon", 1 if st.beacon else 0)
 	set_lamp("tip", 2 if st.tip_risk >= 0.7 else (1 if st.tip_risk >= 0.5 else 0))
-	var ready_text := "운전 준비 완료" if st.engine_running else "시동 꺼짐"
-	interlock_label.text = INTERLOCK_TEXT.get(st.interlock_reason, st.interlock_reason) if st.interlock_reason != "" else ready_text
+	interlock_label.text = HW.drive_status(st)
+	interlock_label.add_theme_color_override("font_color", HW.drive_color(st))
 	minimap.set_forklift(st.transform)
 
 
@@ -389,7 +413,7 @@ func _on_interlock_blocked(e: Dictionary) -> void:
 	interlock_flash = 1.6
 	if profile == "easy":
 		var reason := str(e.get("reason", "구동이 차단되었습니다"))
-		show_message(INTERLOCK_TEXT.get(reason, reason), UiKit.WARN, 2.5)
+		show_message(START_FAILURE_TEXT.get(reason, HW.INTERLOCK_TEXT.get(reason, reason)), UiKit.WARN, 2.5)
 
 
 func _on_hazard_started(e: Dictionary) -> void:
@@ -601,7 +625,7 @@ func make_shift_panel() -> void:
 	row.add_theme_constant_override("separation", 8)
 	panel.add_child(row)
 	clock_seg = W.SegDisplay.new().configure("88:88", Vector2(19, 33))
-	row.add_child(lcd_cell("clock", clock_seg, "시프트 경과 시간."))
+	row.add_child(lcd_cell("clock", clock_seg, "시작한 뒤 흐른 시간입니다.\n표시는 분:초 형식입니다."))
 	cash_seg = W.SegDisplay.new().configure("8888888", Vector2(11, 20))
 	var cash_cell := lcd_cell("cash", cash_seg, "보유금(원). 안전하게 운반할수록 많이 받습니다.")
 	cash_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -639,34 +663,40 @@ func make_shift_panel() -> void:
 	head.add_theme_constant_override("separation", 6)
 	stack.add_child(head)
 	head.add_child(icon_rect("mission", DISPLAY_INK, 18))
-	head.add_child(UiKit.label("운반 주문", 15, DISPLAY_INK, true))
+	mission_caption = UiKit.label("운반 주문", 15, DISPLAY_INK, true)
+	head.add_child(mission_caption)
 	order_label = UiKit.label("", 18, UiKit.INK, true)
 	order_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stack.add_child(order_label)
+	_help(order_label, "현재 운반 주문입니다. 출발 구역과 적재할 목적지를 표시합니다.")
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.add_theme_constant_override("separation", 8)
 	stack.add_child(line)
 	progress_seg = W.SegDisplay.new().configure("8-8", Vector2(10, 18))
 	line.add_child(progress_seg)
+	_help(progress_seg, "완료한 운반 건수와 전체 주문 수입니다.")
 	progress_cells = W.CellBar.new().configure(10, Vector2(7, 12))
 	progress_cells.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(progress_cells)
+	_help(progress_cells, progress_seg.tooltip_text)
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(spacer)
-	line.add_child(icon_rect("clock", DISPLAY_INK, 18))
+	mission_timer = HBoxContainer.new()
+	line.add_child(mission_timer)
+	mission_timer.add_child(icon_rect("clock", DISPLAY_INK, 18))
 	time_seg = W.SegDisplay.new().configure("8:88", Vector2(10, 18))
-	line.add_child(time_seg)
+	mission_timer.add_child(time_seg)
+	_help(mission_timer, "시프트가 끝날 때까지 남은 시간입니다.")
 	card.add_child(LcdGlassOver.new())
 	elements["mission_card"] = card
 
 
 func lcd_cell(icon: String, content: Control, tip: String) -> PanelContainer:
 	var lcd := UiKit.lcd(8, 6)
-	lcd.mouse_filter = Control.MOUSE_FILTER_PASS
-	lcd.tooltip_text = tip
+	_help(lcd, tip)
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 6)
@@ -675,6 +705,11 @@ func lcd_cell(icon: String, content: Control, tip: String) -> PanelContainer:
 	content.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(content)
 	return lcd
+
+
+static func _help(control: Control, text: String) -> void:
+	control.mouse_filter = Control.MOUSE_FILTER_PASS
+	control.tooltip_text = text
 
 
 func icon_rect(kind: String, tint: Color, px: int) -> TextureRect:
@@ -714,7 +749,8 @@ func make_minimap() -> void:
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	head.add_child(icon_rect("map", UiKit.INK, 16))
-	head.add_child(UiKit.label("공장 안내도", 15, UiKit.INK, true))
+	minimap_caption = UiKit.label("공장 안내도", 15, UiKit.INK, true)
+	head.add_child(minimap_caption)
 	stack.add_child(head)
 	var bezel := PanelContainer.new()
 	bezel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -723,6 +759,7 @@ func make_minimap() -> void:
 	minimap = FactoryMinimap.new()
 	minimap.custom_minimum_size = Vector2(260, 166)
 	bezel.add_child(minimap)
+	_help(minimap, "하늘색 화살표는 내 지게차와 진행 방향입니다.\n깜박이는 원은 현재 목적지 위치입니다.")
 	bezel.add_child(W.LcdGlass.new())
 	elements["minimap"] = box
 
@@ -753,27 +790,29 @@ func make_equipment() -> void:
 	side_view = HW.ForkliftSide.new()
 	side_view.custom_minimum_size = Vector2(150, 96)
 	top.add_child(side_view)
+	_help(side_view, "포크 높이와 마스트 기울기를 측면에서 보여줍니다.\n화물을 들고 있으면 포크 위에 상자가 표시됩니다.")
 	var readings := VBoxContainer.new()
 	readings.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	readings.add_theme_constant_override("separation", 2)
 	top.add_child(readings)
 	fork_seg = W.SegDisplay.new().configure("8.88", Vector2(11, 20))
-	readings.add_child(reading("fork", fork_seg, "m", "포크 높이(지면 기준, ForkTip). 이동할 때는 0.3 m 이하로."))
+	readings.add_child(reading("fork", fork_seg, "m", "지면에서 포크 끝까지의 높이입니다.\n이동할 때는 포크를 바닥 가까이 내리세요."))
 	load_seg = W.SegDisplay.new().configure("8888", Vector2(9, 16))
-	readings.add_child(reading("weight", load_seg, "kg", "포크 위 화물 무게."))
+	readings.add_child(reading("weight", load_seg, "kg", "지금 포크에 실린 화물의 무게입니다."))
 	speed_seg = W.SegDisplay.new().configure("88.8", Vector2(9, 16))
-	readings.add_child(reading("speed", speed_seg, "km/h", "속도. 창고 안 제한 10 km/h."))
+	readings.add_child(reading("speed", speed_seg, "km/h", "현재 이동 속도입니다. 후진할 때도 속력의 크기를 표시합니다."))
 	var mid := HBoxContainer.new()
 	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid.add_theme_constant_override("separation", 6)
 	stack.add_child(mid)
 	tilt_gauge = W.HalfGauge.new().configure("tilt", 0.0)
 	tilt_gauge.custom_minimum_size = Vector2(78, 46)
-	tilt_gauge.tooltip_text = "마스트 기울기. 왼쪽 = 앞으로, 오른쪽 = 뒤로."
+	_help(tilt_gauge, "마스트의 기울기입니다.\nT 뒤로 기울이기 · G 앞으로 기울이기")
 	mid.add_child(tilt_gauge)
 	tilt_label = UiKit.label("+0°", 15, DISPLAY_INK, true)
 	tilt_label.size_flags_vertical = Control.SIZE_SHRINK_END
 	mid.add_child(tilt_label)
+	_help(tilt_label, tilt_gauge.tooltip_text)
 	var tip_col := VBoxContainer.new()
 	tip_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tip_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -787,14 +826,14 @@ func make_equipment() -> void:
 	tip_meter = HW.TipMeter.new()
 	tip_meter.custom_minimum_size = Vector2(130, 14)
 	tip_col.add_child(tip_meter)
+	_help(tip_col, "막대가 차오를수록 전도 위험이 큽니다.\n회전 전에 감속하고 포크를 낮추세요.")
 	box.add_child(W.LcdGlass.new())
 	elements["equipment"] = box
 
 
 func reading(icon: String, seg: Control, unit: String, tip: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.tooltip_text = tip
+	_help(row, tip)
 	row.add_theme_constant_override("separation", 4)
 	row.add_child(icon_rect(icon, DISPLAY_INK, 16))
 	seg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -808,7 +847,7 @@ func reading(icon: String, seg: Control, unit: String, tip: String) -> HBoxConta
 # ---------- 왼쪽 아래: 계기판 클러스터 ----------
 
 func make_cluster() -> void:
-	var box := UiKit.body("black", 12, 12, 16)
+	var box := UiKit.body("black", 12, 10, 16)
 	box.name = "Cluster"
 	screen.add_child(box)
 	box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -821,38 +860,51 @@ func make_cluster() -> void:
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
 	speedometer = HW.Speedometer.new()
+	speedometer.custom_minimum_size = Vector2(158, 158)
+	speedometer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	speedometer.limit_kmh = SPEED_LIMIT_WAREHOUSE
 	row.add_child(speedometer)
-	dir_lamps = HW.DirLamps.new()
-	dir_lamps.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	dir_lamps.tooltip_text = "셀렉터: F 전진 · N 중립 · R 후진"
-	dir_lamps.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.add_child(dir_lamps)
+	_help(speedometer, "현재 속도입니다.\n색이 바뀌는 눈금은 제한속도 기준입니다.")
 	var right := VBoxContainer.new()
 	right.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	right.add_theme_constant_override("separation", 8)
+	right.add_theme_constant_override("separation", 6)
 	right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(right)
+	dir_lamps = HW.DirLamps.new()
+	_help(dir_lamps, "선택된 주행 방향입니다.\n1 전진(F) · 2 중립(N) · 3 후진(R)")
+	right.add_child(dir_lamps)
+	var transmission := HBoxContainer.new()
+	transmission.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	transmission.add_theme_constant_override("separation", 8)
+	right.add_child(transmission)
+	gear_label = UiKit.label("3단", 16, DISPLAY_INK, true)
+	gear_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	transmission.add_child(gear_label)
+	_help(gear_label, "현재 선택한 기어입니다.\n4로 1단 · 5로 2단 · 6으로 3단을 선택합니다.")
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
-	right.add_child(grid)
-	for spec in [["parking", "parking", "주차 브레이크"], ["belt", "belt", "안전벨트(빨강 깜박임 = 미착용 주행 위험)"],
-			["engine", "engine", "시동"], ["headlamp", "headlamp", "전조등"], ["beacon", "beacon", "경광등"], ["tip", "tip", "전도 경고"]]:
+	transmission.add_child(grid)
+	for spec in [["parking", "parking", "주차 브레이크가 체결되면 켜집니다.\nSpace로 체결하거나 풉니다."],
+			["belt", "belt", "안전벨트를 매지 않았으면 켜집니다.\nJ로 벨트를 맵니다."],
+			["engine", "engine", "엔진이 켜져 있으면 점등합니다.\nI로 전원을 켜고 K로 시동합니다."],
+			["headlamp", "headlamp", "전조등이 켜져 있으면 점등합니다.\nL로 전조등을 켜고 끕니다."],
+			["beacon", "beacon", "경광등이 켜져 있으면 점등합니다.\nB로 경광등을 켜고 끕니다."],
+			["tip", "tip", "전도 위험이 높아지면 켜집니다.\n감속하고 포크를 내리세요."]]:
 		var lamp: W.Lamp = W.Lamp.new().configure(spec[1])
-		lamp.tooltip_text = spec[2]
-		lamp.mouse_filter = Control.MOUSE_FILTER_PASS
+		_help(lamp, spec[2])
 		grid.add_child(lamp)
 		lamps[spec[0]] = lamp
 	interlock_lcd = UiKit.lcd(8, 5)
 	interlock_lcd.custom_minimum_size = Vector2(196, 0)
 	right.add_child(interlock_lcd)
-	interlock_label = UiKit.label("시동 꺼짐", 14, DISPLAY_INK, true)
+	interlock_label = UiKit.label("시동을 거세요 (K)", 15, DISPLAY_INK, true)
 	interlock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	interlock_label.custom_minimum_size = Vector2(180, 0)
 	interlock_lcd.add_child(interlock_label)
+	_help(interlock_lcd, "운전 가능 여부를 표시합니다.\n구동이 차단되면 계기판에 원인이 표시됩니다.")
 	elements["cluster"] = box
 
 
@@ -867,8 +919,8 @@ func make_key_bar() -> void:
 	holder.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	holder.offset_bottom = -18
 	holder.offset_top = -18
-	holder.offset_left = 100
-	holder.offset_right = 100
+	holder.offset_left = 40
+	holder.offset_right = 40
 	key_bar = HBoxContainer.new()
 	key_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	key_bar.add_theme_constant_override("separation", 6)
@@ -898,7 +950,7 @@ func build_key_cards(list: Array, mode: String) -> void:
 		pic.texture = ControlIcons.texture(spec[3])
 		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic.custom_minimum_size = Vector2(48, 36)
+		pic.custom_minimum_size = Vector2(40, 32)
 		stack.add_child(pic)
 		var key := UiKit.label(spec[0], 12, UiKit.INK, true)
 		key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -970,8 +1022,12 @@ func make_phone() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	stack.add_child(buttons)
-	buttons.add_child(phone_button("받기", UiKit.OK, answer_phone))
-	buttons.add_child(phone_button("무시 P", UiKit.BAD, dismiss_phone))
+	var answer := phone_button("받기", UiKit.OK, answer_phone)
+	answer.tooltip_text = "전화를 받습니다. 통화 중에는 화면 오른쪽 일부가 가려집니다."
+	buttons.add_child(answer)
+	var ignore := phone_button("무시 P", UiKit.BAD, dismiss_phone)
+	ignore.tooltip_text = "전화를 받지 않고 닫습니다. P 키로도 무시할 수 있습니다."
+	buttons.add_child(ignore)
 	body.visible = false
 	phone_box = body
 	elements["phone"] = body

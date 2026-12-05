@@ -60,6 +60,7 @@ func _ready() -> void:
 	menu.add_child(spacer)
 	start_button = action(menu, "지게차 시프트 시작", show_start)
 	Style.primary(start_button)
+	action(menu, "지게차 튜토리얼 · 보통", Flow.get_flow(get_tree()).start_tutorial)
 	action(menu, "굴착기 모드", show_excavator)
 	action(menu, "리플레이 보기", show_library)
 	action(menu, "설정", show_settings)

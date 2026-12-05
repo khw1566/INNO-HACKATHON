@@ -43,6 +43,9 @@ func start(replay: Dictionary) -> bool:
 	if int(_player.header["physics_hz"]) != Engine.physics_ticks_per_second:
 		error = "기록과 현재 물리 틱 주기가 다릅니다."
 		return false
+	if _player.header["map_id"] != Contracts.MAP_ID:
+		error = "현재 맵과 다른 버전의 기록입니다. 스냅샷 재생을 사용하세요."
+		return false
 	error = ""
 	_recording_start = int(_player.header.get("start_tick", 0))
 	_index = 0

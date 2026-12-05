@@ -15,6 +15,7 @@ extends Node
 signal night_changed(factor: float)
 
 const NIGHT_RIG := preload("res://scripts/night/night_rig.gd")
+const AFTERNOON_SKY := preload("res://assets/map/afternoon_sky.gdshader")
 const TOGGLE_KEY := KEY_F11
 const MAX_REAL_LIGHTS := 8
 const FADE_SECONDS := 2.5
@@ -44,6 +45,7 @@ var _emissive_base := {}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().scene_changed.connect(_sync_scene_lighting)
 	# global_shader_parameter_get_list() is editor-only; track registration ourselves.
 	if not _globals_added:
 		_globals_added = true
@@ -55,6 +57,7 @@ func set_night(value: float, instant := false) -> void:
 	target = clampf(value, 0.0, 1.0)
 	if instant:
 		night_factor = target
+		_bind_current_scene()
 		_apply()
 
 
@@ -69,14 +72,28 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		toggle()
 
 
-func _process(delta: float) -> void:
+func _bind_current_scene() -> bool:
 	var scene := get_tree().current_scene
-	if scene != _scene:
-		_scene = scene
-		_sun = null
-		_env = null
-		_day.clear()
-		_rescan_at = [0.5, 3.0, 10.0]
+	if scene == _scene:
+		return false
+	_scene = scene
+	_sun = null
+	_env = null
+	_day.clear()
+	_rescan_at = [0.5, 3.0, 10.0]
+	return true
+
+
+func _sync_scene_lighting() -> void:
+	if _bind_current_scene():
+		# 씬 변경 전에 이미 목표값에 도달했어도 새 환경에는 다시 적용한다.
+		_apply()
+		_update_light_budget()
+		_budget_timer = 0.25
+
+
+func _process(delta: float) -> void:
+	_sync_scene_lighting()
 	if not _rescan_at.is_empty():
 		for i in range(_rescan_at.size()):
 			_rescan_at[i] -= delta
@@ -136,6 +153,10 @@ func _apply_sky(f: float) -> void:
 	env.ambient_light_color = (d["amb_c"] as Color).lerp(NIGHT_AMBIENT, f)
 	env.ambient_light_energy = lerpf(d["amb_e"], NIGHT_AMBIENT_ENERGY, f)
 	env.fog_light_color = (d["fog"] as Color).lerp(NIGHT_FOG, f)
+	var cloud_sky: ShaderMaterial = env.sky.sky_material as ShaderMaterial if env.sky else null
+	if cloud_sky and cloud_sky.shader == AFTERNOON_SKY \
+			and not is_equal_approx(float(cloud_sky.get_shader_parameter("night_blend")), f):
+		cloud_sky.set_shader_parameter("night_blend", f)
 	var sm: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial if env.sky else null
 	if sm:
 		sm.sky_top_color = (d["top"] as Color).lerp(NIGHT_SKY_TOP, f)

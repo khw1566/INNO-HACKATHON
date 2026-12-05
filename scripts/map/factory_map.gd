@@ -5,10 +5,17 @@ extends Node3D
 ## 생성 노드는 씬에 저장하지 않는다(owner 미지정). 다른 트랙은 그룹과 아래 공개 함수만 사용한다.
 
 const PropBuilder := preload("res://scripts/map/prop_builder.gd")
+const FloorMarkings := preload("res://scripts/map/floor_markings.gd")
 const PalletBuilder := preload("res://scripts/map/pallet_builder.gd")
 const RackBuilder := preload("res://scripts/map/rack_builder.gd")
 const WarehouseBuilder := preload("res://scripts/map/warehouse_builder.gd")
 const TruckBuilder := preload("res://scripts/map/truck_builder.gd")
+const YardDressing := preload("res://scripts/map/yard_dressing.gd")
+const PAVEMENT := preload("res://assets/map/pavement.tres")
+const WEATHERED_PLASTER := preload("res://assets/map/weathered_plaster.tres")
+const LEAF_TEXTURE := preload("res://assets/materials/foliage_cluster.png")
+const BARK_TEXTURE := preload("res://assets/materials/tree_bark.png")
+const BARK_NORMAL := preload("res://assets/materials/tree_bark_normal.png")
 
 const REUSE := "res://assets/reuse/props/"
 const ROAD_Y := -0.60
@@ -22,13 +29,14 @@ const ROAD_X := Vector2(-23.0, -14.0)
 const RAMP_SEGMENTS := 12
 const RAMP_EASE := 1.5
 const ROAD_SHOULDER_X := -11.0  # 도로 높이 면이 진입로 시작점까지 이어진다
-const PLAYER_SPAWN := Vector3(24.0, 0.0, 16.0)
+const PLAYER_SPAWN := Vector3(14.5, 0.0, 25.2)
+const PLAYER_SPAWN_YAW := 102.0
 const SHUTTERS_X := [22.0, 40.0]
 const SIDE_DOOR_Z := 6.0
 const ZONE_HEIGHT := 6.0
 const WALK_WIDTH := 1.2
 const VISIBILITY_FAR := 80.0
-const SCENERY_CELL := 24.0
+const SCENERY_CELL := 48.0
 
 ## 구역 표(계획서 A1 3장). rect = (중심 X, 중심 Z, 크기 X, 크기 Z). 그리는 순서 = 미니맵 순서.
 const ZONES := [
@@ -59,12 +67,12 @@ const NPC_SPAWNS := [
 	{"source": "toilet", "pos": [56.0, 30.2], "yaw": 0.0},
 ]
 
-## 랙 열: 창고 안 4열, 통로(셔터 정면) 폭 3.6 m. x = 열 중심, face = 접근 방향(+1 = 동쪽, −1 = 서쪽).
+## 랙 열: 창고 안 4열, 랙 사이 유효 통로 폭 5.4 m. face는 접안 방향이다.
 const RACK_ROWS := [
-	{"id": "wh_r1", "x": 19.65, "face": 1},
-	{"id": "wh_r2", "x": 24.35, "face": -1},
-	{"id": "wh_r3", "x": 37.65, "face": 1},
-	{"id": "wh_r4", "x": 42.35, "face": -1},
+	{"id": "wh_r1", "x": 18.75, "face": 1},
+	{"id": "wh_r2", "x": 25.25, "face": -1},
+	{"id": "wh_r3", "x": 36.75, "face": 1},
+	{"id": "wh_r4", "x": 43.25, "face": -1},
 ]
 const RACK_BAYS := 3
 const RACK_Z_CENTER := 5.2
@@ -83,6 +91,7 @@ const DARK_AREAS := [[6.0, 30.0, 14.0, 12.0], [40.0, 38.0, 12.0, 6.0]]
 @export_tool_button("다시 생성") var rebuild_action := rebuild
 
 var _built := false
+var _legacy_racks := false
 var _cargo_root: Node3D
 var _zone_bodies: Dictionary = {}  # zone_id → Array[Area3D]
 
@@ -110,6 +119,7 @@ func rebuild() -> void:
 	_build_paths()
 	_build_lights()
 	if build_scenery:
+		YardDressing.build(self)
 		_build_scenery()
 	_cargo_root = Node3D.new()
 	_cargo_root.name = "Cargo"
@@ -268,7 +278,9 @@ func _build_ground() -> void:
 	# 옹벽(둔덕 서쪽 면)
 	_wall(kit, faces, Vector3(ROAD_SHOULDER_X, ROAD_Y, -b), Vector3(ROAD_SHOULDER_X, ROAD_Y, RAMP_Z.x), 0.0, wall, Vector3.LEFT)
 	_wall(kit, faces, Vector3(ROAD_SHOULDER_X, ROAD_Y, RAMP_Z.y), Vector3(ROAD_SHOULDER_X, ROAD_Y, D + b), 0.0, wall, Vector3.LEFT)
-	kit.to_instance(self, "GroundVisual", false)
+	var surface: MeshInstance3D = kit.to_instance(self, "GroundVisual", false)
+	surface.material_override = PAVEMENT
+	surface.layers |= FloorMarkings.RECEIVER_LAYER
 
 	var body := StaticBody3D.new()
 	body.name = "Ground"
@@ -345,53 +357,58 @@ func _face(kit, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, outw
 # ─────────────────────────── 바닥 표시 ───────────────────────────
 
 func _build_markings() -> void:
-	var kit := PropBuilder.kit()
-	var y := 0.01
+	var road := FloorMarkings.new()
+	var yard := FloorMarkings.new()
 	var yellow := PropBuilder.color("lane_yellow")
 	var white := PropBuilder.color("lane_white")
+	var green := PropBuilder.color("walk_green")
 	var b := BACKGROUND_BAND
 	# 도로 중앙 황색 복선, 가장자리 백선
 	var cx := (ROAD_X.x + ROAD_X.y) * 0.5
-	kit.flat(Vector2(cx - 0.2, -b), Vector2(cx - 0.08, SITE_SIZE.y + b), ROAD_Y + y, yellow)
-	kit.flat(Vector2(cx + 0.08, -b), Vector2(cx + 0.2, SITE_SIZE.y + b), ROAD_Y + y, yellow)
-	kit.flat(Vector2(ROAD_X.x + 0.3, -b), Vector2(ROAD_X.x + 0.45, SITE_SIZE.y + b), ROAD_Y + y, white)
-	kit.flat(Vector2(ROAD_X.y - 0.45, -b), Vector2(ROAD_X.y - 0.3, SITE_SIZE.y + b), ROAD_Y + y, white)
+	road.flat(Vector2(cx - 0.2, -b), Vector2(cx - 0.08, SITE_SIZE.y + b), yellow)
+	road.flat(Vector2(cx + 0.08, -b), Vector2(cx + 0.2, SITE_SIZE.y + b), yellow)
+	road.flat(Vector2(ROAD_X.x + 0.3, -b), Vector2(ROAD_X.x + 0.45, SITE_SIZE.y + b), white)
+	road.flat(Vector2(ROAD_X.y - 0.45, -b), Vector2(ROAD_X.y - 0.3, SITE_SIZE.y + b), white)
+	road.attach(self, "RoadMarkings", ROAD_Y)
 	# 하역장: 점선 경계 + 빗금 띠
 	var dock := _zone_rect("loading_dock")
-	_dashed_rect(kit, dock, 0.15, 1.0, 0.6, y, yellow)
-	_hatch_band(kit, dock, 0.7, y, yellow)
+	_dashed_rect(yard, dock, 0.15, 1.0, 0.6, yellow)
+	_hatch_band(yard, dock, 0.7, yellow)
 	for s in DOCK_SLOTS:
-		_outline(kit, Rect2(s[0] - 0.75, s[1] - 0.75, 1.5, 1.5), 0.08, y + 0.001, white)
+		_outline(yard, Rect2(s[0] - 0.75, s[1] - 0.75, 1.5, 1.5), 0.08, white)
 	# 트럭 정차 구역 백색 테두리
-	_outline(kit, _zone_rect("truck_bay"), 0.15, y, white)
+	_outline(yard, _zone_rect("truck_bay"), 0.15, white)
+	# 야드 주 동선 중앙 점선(창고 앞 동서 동선)
+	for x in range(2, 50, 3):
+		yard.flat(Vector2(x, 19.9), Vector2(x + 1.5, 20.1), yellow)
 	# 보행자 통로(녹색)
 	for p in PATHS:
 		var pts: Array = p["points"]
 		for i in range(pts.size() - 1):
-			var a := Vector3(pts[i][0], y + 0.002, pts[i][1])
-			var c := Vector3(pts[i + 1][0], y + 0.002, pts[i + 1][1])
-			kit.strip(a, c, WALK_WIDTH, PropBuilder.color("walk_green"))
-			# 통로 가장자리 흰 줄
-			var d := (c - a).normalized()
-			var side := Vector3(-d.z, 0, d.x) * (WALK_WIDTH * 0.5 + 0.05)
-			kit.strip(a + side + Vector3(0, 0.001, 0), c + side + Vector3(0, 0.001, 0), 0.08, white)
-			kit.strip(a - side + Vector3(0, 0.001, 0), c - side + Vector3(0, 0.001, 0), 0.08, white)
-	# 야드 주 동선 중앙 점선(창고 앞 동서 동선)
-	var x := 2.0
-	while x < 50.0:
-		kit.flat(Vector2(x, 19.9), Vector2(x + 1.5, 20.1), y, yellow)
-		x += 3.0
-	kit.to_instance(self, "Markings", false)
+			var a := Vector2(pts[i][0], pts[i][1])
+			var c := Vector2(pts[i + 1][0], pts[i + 1][1])
+			yard.strip(a, c, WALK_WIDTH, green)
+	# 교차부에서도 흰 테두리가 녹색 통로 위에 남도록 나중에 합성한다.
+	for p in PATHS:
+		var pts: Array = p["points"]
+		for i in range(pts.size() - 1):
+			var a := Vector2(pts[i][0], pts[i][1])
+			var c := Vector2(pts[i + 1][0], pts[i + 1][1])
+			var side := (c - a).orthogonal().normalized() * (WALK_WIDTH * 0.5 + 0.05)
+			yard.strip(a + side, c + side, 0.08, white)
+			yard.strip(a - side, c - side, 0.08, white)
+	WarehouseBuilder.add_floor_markings(yard, _zone_rect("warehouse"), SHUTTERS_X)
+	yard.attach(self, "YardMarkings", 0.0)
 
 
-func _outline(kit, r: Rect2, w: float, y: float, col: Color) -> void:
-	kit.flat(r.position, Vector2(r.end.x, r.position.y + w), y, col)
-	kit.flat(Vector2(r.position.x, r.end.y - w), r.end, y, col)
-	kit.flat(r.position, Vector2(r.position.x + w, r.end.y), y, col)
-	kit.flat(Vector2(r.end.x - w, r.position.y), r.end, y, col)
+func _outline(marks: FloorMarkings, r: Rect2, w: float, col: Color) -> void:
+	marks.flat(r.position, Vector2(r.end.x, r.position.y + w), col)
+	marks.flat(Vector2(r.position.x, r.end.y - w), r.end, col)
+	marks.flat(r.position, Vector2(r.position.x + w, r.end.y), col)
+	marks.flat(Vector2(r.end.x - w, r.position.y), r.end, col)
 
 
-func _dashed_rect(kit, r: Rect2, w: float, dash: float, gap: float, y: float, col: Color) -> void:
+func _dashed_rect(marks: FloorMarkings, r: Rect2, w: float, dash: float, gap: float, col: Color) -> void:
 	var edges := [
 		[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.end.x, r.position.y), r.end],
 		[r.end, Vector2(r.position.x, r.end.y)], [Vector2(r.position.x, r.end.y), r.position],
@@ -406,12 +423,12 @@ func _dashed_rect(kit, r: Rect2, w: float, dash: float, gap: float, y: float, co
 			var t1 := minf(t + dash, len)
 			var p0 := a + d * t
 			var p1 := a + d * t1
-			kit.strip(Vector3(p0.x, y, p0.y), Vector3(p1.x, y, p1.y), w, col)
+			marks.strip(p0, p1, w, col)
 			t += dash + gap
 
 
 ## 사각형 안쪽 테두리 띠에 45° 빗금.
-func _hatch_band(kit, r: Rect2, band: float, y: float, col: Color) -> void:
+func _hatch_band(marks: FloorMarkings, r: Rect2, band: float, col: Color) -> void:
 	var inner := r.grow(-0.25)
 	var pitch := 0.9
 	var sw := 0.25
@@ -419,13 +436,15 @@ func _hatch_band(kit, r: Rect2, band: float, y: float, col: Color) -> void:
 	for edge_z in [inner.position.y, inner.end.y - band]:
 		var x := inner.position.x
 		while x + band + sw < inner.end.x:
-			kit.quad_up(Vector3(x, y, edge_z + band), Vector3(x + sw, y, edge_z + band), Vector3(x + sw + band, y, edge_z), Vector3(x + band, y, edge_z), col)
+			marks.quad(Vector2(x, edge_z + band), Vector2(x + sw, edge_z + band),
+				Vector2(x + sw + band, edge_z), Vector2(x + band, edge_z), col)
 			x += pitch
 	# 서·동 띠
 	for edge_x in [inner.position.x, inner.end.x - band]:
 		var z := inner.position.y + band
 		while z + band + sw < inner.end.y - band:
-			kit.quad_up(Vector3(edge_x, y, z), Vector3(edge_x + band, y, z + band), Vector3(edge_x + band, y, z + band + sw), Vector3(edge_x, y, z + sw), col)
+			marks.quad(Vector2(edge_x, z), Vector2(edge_x + band, z + band),
+				Vector2(edge_x + band, z + band + sw), Vector2(edge_x, z + sw), col)
 			z += pitch
 
 
@@ -436,6 +455,7 @@ func _build_buildings() -> void:
 	root.name = "Buildings"
 	add_child(root)
 	var kit := PropBuilder.kit()
+	var plaster := PropBuilder.kit()
 	var boxes: Array = []
 	var cream := PropBuilder.color("cream")
 	var trim := PropBuilder.color("cream_dark")
@@ -445,7 +465,7 @@ func _build_buildings() -> void:
 	# 직원 기숙사: 2층 크림 건물(남쪽 문 x=6, 동쪽 문 z=6)
 	var dorm := _zone_rect("dorm")
 	var dh := 6.4
-	kit.box_mm(Vector3(dorm.position.x, 0, dorm.position.y), Vector3(dorm.end.x, dh, dorm.end.y), cream)
+	plaster.box_mm(Vector3(dorm.position.x, 0, dorm.position.y), Vector3(dorm.end.x, dh, dorm.end.y), cream)
 	kit.box_mm(Vector3(dorm.position.x - 0.1, dh, dorm.position.y - 0.1), Vector3(dorm.end.x + 0.1, dh + 0.5, dorm.end.y + 0.1), trim)
 	kit.box_mm(Vector3(dorm.position.x - 0.05, 3.1, dorm.position.y - 0.05), Vector3(dorm.end.x + 0.05, 3.3, dorm.end.y + 0.05), trim)
 	boxes.append([Vector3(dorm.get_center().x, (dh + 0.5) * 0.5, dorm.get_center().y), Vector3(dorm.size.x, dh + 0.5, dorm.size.y)])
@@ -467,7 +487,7 @@ func _build_buildings() -> void:
 
 	# 화장실 건물(북쪽 문 x=56) + 간이 화장실
 	var trect := Rect2(55.0, 31.2, 4.5, 3.2)
-	kit.box_mm(Vector3(trect.position.x, 0, trect.position.y), Vector3(trect.end.x, 2.8, trect.end.y), cream)
+	plaster.box_mm(Vector3(trect.position.x, 0, trect.position.y), Vector3(trect.end.x, 2.8, trect.end.y), cream)
 	kit.box_mm(Vector3(trect.position.x - 0.15, 2.8, trect.position.y - 0.15), Vector3(trect.end.x + 0.15, 3.0, trect.end.y + 0.15), trim)
 	kit.box_mm(Vector3(55.5, 0, trect.position.y - 0.04), Vector3(56.5, 2.1, trect.position.y + 0.02), PropBuilder.color("steel_blue"))
 	kit.box_mm(Vector3(57.4, 0, trect.position.y - 0.04), Vector3(58.4, 2.1, trect.position.y + 0.02), PropBuilder.color("warn_red"))
@@ -475,6 +495,7 @@ func _build_buildings() -> void:
 	boxes.append([Vector3(trect.get_center().x, 1.5, trect.get_center().y), Vector3(trect.size.x, 3.0, trect.size.y)])
 
 	kit.to_instance(root, "Shells")
+	plaster.to_instance(root, "PlasterWalls").material_override = WEATHERED_PLASTER
 	PropBuilder.static_boxes(root, "Collision", Contracts.LAYER_BUILDING, boxes)
 
 	PropBuilder.place_glb(root, REUSE + "W14-site-office-booth.glb", "GuardBooth", PropBuilder.yaw_xf(Vector3(gh.get_center().x, 0.15, gh.get_center().y), 180.0), 3.7, 0, Vector3(3.7, 2.8, 2.9), cream)
@@ -491,6 +512,18 @@ func _build_buildings() -> void:
 
 # ─────────────────────────── 랙·트럭·하역장 ───────────────────────────
 
+func set_replay_map(map_id: String) -> void:
+	var legacy := map_id == Contracts.LEGACY_MAP_ID
+	if legacy == _legacy_racks:
+		return
+	_legacy_racks = legacy
+	var racks := get_node_or_null("Racks")
+	if racks:
+		remove_child(racks)
+		racks.queue_free()
+		_build_racks()
+
+
 func _build_racks() -> void:
 	var root := Node3D.new()
 	root.name = "Racks"
@@ -499,15 +532,16 @@ func _build_racks() -> void:
 	var bollards: Array[Transform3D] = []
 	var bollard_boxes: Array = []
 	for row in RACK_ROWS:
-		var rack := RackBuilder.build(RACK_BAYS, row["id"], "warehouse", 17 + i)
+		var rack := RackBuilder.build(RACK_BAYS, row["id"], "warehouse", 17 + i, _legacy_racks)
 		# 랙 로컬 X(길이) → 월드 Z, 로컬 +Z(앞면) → 월드 ±X
 		var yaw := 90.0 if int(row["face"]) > 0 else -90.0
-		rack.transform = PropBuilder.yaw_xf(Vector3(row["x"], 0, RACK_Z_CENTER), yaw)
+		var x := float(row["x"]) + (0.9 * float(row["face"]) if _legacy_racks else 0.0)
+		rack.transform = PropBuilder.yaw_xf(Vector3(x, 0, RACK_Z_CENTER), yaw)
 		root.add_child(rack)
 		# 통로 쪽 끝(남쪽) 보호 볼라드
 		var end_z := RACK_Z_CENTER + float(rack.get_meta("length")) * 0.5 + 0.45
-		bollards.append(PropBuilder.yaw_xf(Vector3(row["x"], 0, end_z), 0.0))
-		bollard_boxes.append([Vector3(row["x"], 0.45, end_z), Vector3(0.56, 0.9, 0.2)])
+		bollards.append(PropBuilder.yaw_xf(Vector3(x, 0, end_z), 0.0))
+		bollard_boxes.append([Vector3(x, 0.45, end_z), Vector3(0.56, 0.9, 0.2)])
 		i += 1
 	_multimesh_glb(root, REUSE + "W07-protective-bollard.glb", "Bollards", bollards)
 	PropBuilder.static_boxes(root, "BollardCollision", Contracts.LAYER_WORLD, bollard_boxes)
@@ -612,8 +646,8 @@ func _build_markers() -> void:
 	add_child(markers)
 	var spawn := Marker3D.new()
 	spawn.name = "PlayerSpawn"
-	# 지게차 로컬 +Z(포크 전방)가 월드 −Z(북쪽, 창고)를 향하도록 yaw 180°
-	spawn.transform = PropBuilder.yaw_xf(PLAYER_SPAWN, 180.0)
+	# 야드 서쪽에서 중앙 작업장을 바라본다. 창고는 왼쪽, 트럭은 오른쪽에 보인다.
+	spawn.transform = PropBuilder.yaw_xf(PLAYER_SPAWN, PLAYER_SPAWN_YAW)
 	markers.add_child(spawn)
 	var bed := Marker3D.new()
 	bed.name = "TruckBed"
@@ -841,27 +875,7 @@ func _build_scenery() -> void:
 	var delineators := _multimesh_glb(root, REUSE + "A069-slim-delineator-post.glb", "Delineators", posts)
 	for mesh: MultiMeshInstance3D in delineators.get_children():
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# 나무(배경 띠)
-	var trees_round: Array[Transform3D] = []
-	var trees_pine: Array[Transform3D] = []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242
-	for i in range(14):
-		var x := -1.0 + i * 5.3 + rng.randf_range(-1.0, 1.0)
-		var z := -5.0 - rng.randf_range(0.0, 6.0)
-		var s := rng.randf_range(0.8, 1.15)
-		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(x, 0, z))
-		(trees_pine if i % 3 == 0 else trees_round).append(xf)
-	for i in range(8):
-		var z := -2.0 + i * 6.2 + rng.randf_range(-1.0, 1.0)
-		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.1)), Vector3(SITE_SIZE.x + 5.0 + rng.randf_range(0, 6), 0, z))
-		(trees_pine if i % 2 == 0 else trees_round).append(xf)
-	for i in range(10):
-		var x := 2.0 + i * 7.0 + rng.randf_range(-1.0, 1.0)
-		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.1)), Vector3(x, 0, SITE_SIZE.y + 4.0 + rng.randf_range(0, 6)))
-		(trees_round if i % 3 else trees_pine).append(xf)
-	_build_trees(root, "nr01-tree-round.glb", "TreesRound", trees_round, false)
-	_build_trees(root, "nr01-pine-korean.glb", "TreesPine", trees_pine, true)
+	_build_vegetation(root)
 	# 원경 저층 건물·언덕(박스/저폴리)
 	var far_buildings := [[Vector3(10, 0, -16), Vector3(12, 5, 6)], [Vector3(40, 0, -18), Vector3(16, 7, 7)], [Vector3(84, 0, 20), Vector3(6, 6, 14)], [Vector3(-34, ROAD_Y, 8), Vector3(7, 4, 10)]]
 	for fb in far_buildings:
@@ -881,6 +895,137 @@ func _build_scenery() -> void:
 		_hill(root, c, hrng.randf_range(16, 24), hrng.randf_range(6, 11), PropBuilder.color("grass").darkened(0.18))
 
 
+func _build_vegetation(parent: Node3D) -> void:
+	var root := Node3D.new()
+	root.name = "Vegetation"
+	parent.add_child(root)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var trees_round: Array[Transform3D] = []
+	var trees_pine: Array[Transform3D] = []
+
+	# 전경은 정문을 기준으로 끊고 남·동·북쪽의 수관은 두 겹으로 겹친다.
+	var forest_rows := [
+		[Vector2(-7.6, 2), Vector2(-7.6, GATE_Z.x - 5.0), 4, 4, 0.0],
+		[Vector2(-7.2, GATE_Z.y + 5.0), Vector2(-7.6, 43), 4, 4, 0.0],
+		[Vector2(-32, 15), Vector2(-33.5, 46), 8, 4, ROAD_Y],
+		[Vector2(0, -4.4), Vector2(67, -4.4), 13, 5, 0.0],
+		[Vector2(4, -11.8), Vector2(70, -12), 12, 6, 0.0],
+		[Vector2(74.4, 2), Vector2(74.4, 43), 9, 4, 0.0],
+		[Vector2(82, 4), Vector2(82, 52), 9, 6, 0.0],
+		[Vector2(1, 48.3), Vector2(69, 48.3), 14, 5, 0.0],
+		[Vector2(2, 56), Vector2(73, 56), 13, 6, 0.0],
+	]
+	for row in forest_rows:
+		var start: Vector2 = row[0]
+		var end: Vector2 = row[1]
+		var count: int = row[2]
+		for i in count:
+			var p := start.lerp(end, float(i) / (count - 1))
+			p += Vector2(rng.randf_range(-1.15, 1.15), rng.randf_range(-1.15, 1.15))
+			var s := rng.randf_range(0.77, 1.25)
+			var pine := i % int(row[3]) == 1
+			var scale := Vector3(s, s * rng.randf_range(0.90, 1.27), s)
+			if pine:
+				scale *= Vector3(0.85, 1.17, 0.85)
+			var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(scale), Vector3(p.x, row[4], p.y))
+			(trees_pine if pine else trees_round).append(xf)
+	_build_trees(root, "nr01-tree-round.glb", "TreesRound", trees_round, false)
+	_build_trees(root, "nr01-pine-korean.glb", "TreesPine", trees_pine, true)
+
+	# 펜스 바깥의 낮은 관목과 풀. 정문과 경사로 양옆의 시야를 비워둔다.
+	var verges := [
+		[Vector2(-4.65, 1), Vector2(-4.65, GATE_Z.x - 3.4)],
+		[Vector2(-4.65, GATE_Z.y + 3.4), Vector2(-4.65, 42)],
+		[Vector2(1, -1.4), Vector2(68, -1.4)],
+		[Vector2(71.5, 2), Vector2(71.5, 43)],
+		[Vector2(1, 45.45), Vector2(69, 45.45)],
+	]
+	var grass := _grass_mesh(rng)
+	var shrub_meshes := {}
+	for i in verges.size():
+		_build_verge(root, "Verge%d" % i, verges[i][0], verges[i][1], grass, rng, shrub_meshes)
+	var wall_tufts: Array[Transform3D] = []
+	for x in [15.3, 18.8, 26.6, 28.5, 36.1, 44.9, 46.6]:
+		for i in rng.randi_range(3, 6):
+			var point := Vector2(x + rng.randf_range(-0.48, 0.48), 12.35 + rng.randf_range(0.0, 0.2))
+			wall_tufts.append(_plant_transform(point, rng.randf_range(0.46, 0.75), rng))
+	_add_grass(root, "WarehouseGrass", grass, wall_tufts)
+
+
+func _build_verge(parent: Node3D, label: String, start: Vector2, end: Vector2, grass: ArrayMesh, rng: RandomNumberGenerator, shrub_meshes: Dictionary) -> void:
+	var verge := Node3D.new()
+	verge.name = label
+	parent.add_child(verge)
+	var shrubs: Array[Transform3D] = []
+	var tufts: Array[Transform3D] = []
+	var length := start.distance_to(end)
+	var side := (end - start).orthogonal().normalized()
+	var along := 0.0
+	while along < length:
+		var point := start.lerp(end, along / length)
+		shrubs.append(_plant_transform(point + side * rng.randf_range(-0.32, 0.58), rng.randf_range(0.58, 1.10), rng))
+		for i in rng.randi_range(8, 16):
+			var offset := Vector2(rng.randf_range(-1.04, 1.04), rng.randf_range(-1.04, 1.04))
+			tufts.append(_plant_transform(point + offset, rng.randf_range(0.65, 1.25), rng))
+		along += rng.randf_range(2.3, 4.5)
+	var bushes := _multimesh_glb(verge, REUSE + "nr01-shrub-cluster.glb", "Shrubs", shrubs)
+	_tint_plants(bushes, {"palette_0": Color("#526b37")}, shrub_meshes)
+	for mesh: MultiMeshInstance3D in bushes.get_children():
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_far(bushes)
+	_add_grass(verge, "Grass", grass, tufts)
+
+
+func _add_grass(parent: Node3D, label: String, grass: ArrayMesh, tufts: Array[Transform3D]) -> void:
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = grass
+	multimesh.instance_count = tufts.size()
+	for i in tufts.size():
+		multimesh.set_instance_transform(i, tufts[i])
+	var clumps := MultiMeshInstance3D.new()
+	clumps.name = label
+	clumps.multimesh = multimesh
+	clumps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	clumps.visibility_range_end = 54.0
+	parent.add_child(clumps)
+
+
+func _plant_transform(point: Vector2, scale: float, rng: RandomNumberGenerator) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale),
+		Vector3(point.x, 0.0, point.y))
+
+
+func _grass_mesh(rng: RandomNumberGenerator) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var palette := [Color("#505e30"), Color("#6c793c"), Color("#87934a"), Color("#9c9b5b")]
+	for i in 17:
+		var angle := rng.randf() * TAU
+		var outward := Vector3(sin(angle), 0.0, cos(angle))
+		var side := outward.cross(Vector3.UP)
+		var foot := outward * rng.randf_range(0.015, 0.17)
+		var width := rng.randf_range(0.007, 0.020)
+		var height := rng.randf_range(0.14, 0.46)
+		var bend := outward * height * rng.randf_range(0.28, 0.64)
+		var middle := foot + Vector3.UP * height * 0.57 + bend * 0.34
+		var tip := foot + Vector3.UP * height + bend
+		var color: Color = palette[i % palette.size()]
+		var left := foot - side * width
+		var right := foot + side * width
+		var mid_left := middle - side * width * 0.65
+		var mid_right := middle + side * width * 0.65
+		for point: Vector3 in [left, right, mid_left, mid_left, right, mid_right, mid_left, mid_right, tip]:
+			st.set_normal(Vector3.UP)
+			st.set_color(color.lerp(Color("#333e22"), 0.48 * (1.0 - point.y / height)))
+			st.add_vertex(point)
+	var material := PropBuilder.material().duplicate() as StandardMaterial3D
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	st.set_material(material)
+	return st.commit()
+
+
 ## 나무는 구역 단위로 컬링하고, 그림자는 잎과 가지 대신 저폴리 수관으로 계산한다.
 func _build_trees(parent: Node3D, asset: String, group_name: String, trees: Array[Transform3D], pine: bool) -> void:
 	var groups := Node3D.new()
@@ -888,12 +1033,22 @@ func _build_trees(parent: Node3D, asset: String, group_name: String, trees: Arra
 	parent.add_child(groups)
 	var cells := {}
 	for xf in trees:
-		var cell := Vector2i(floori(xf.origin.x / SCENERY_CELL), floori(xf.origin.z / SCENERY_CELL))
+		var cell := Vector2i(floori((xf.origin.x + 8.0) / SCENERY_CELL),
+			floori((xf.origin.z + BACKGROUND_BAND) / SCENERY_CELL))
 		if not cells.has(cell):
 			var transforms: Array[Transform3D] = []
 			cells[cell] = transforms
 		cells[cell].append(xf)
 	var crown := SphereMesh.new()
+	var foliage_meshes := {}
+	var colors := {"palette_0": Color("#56713d"), "palette_1": Color("#405b33")}
+	var bark_surfaces: Array[String] = ["palette_2"]
+	if pine:
+		colors = {
+			"palette_0": Color("#3e5938"), "palette_1": Color("#634a37"),
+			"palette_2": Color("#584034"), "palette_3": Color("#4a5e38"), "palette_4": Color("#62513a"),
+		}
+		bark_surfaces = ["palette_1", "palette_2", "palette_4"]
 	crown.radius = 1.0
 	crown.height = 2.0
 	crown.radial_segments = 6
@@ -901,6 +1056,7 @@ func _build_trees(parent: Node3D, asset: String, group_name: String, trees: Arra
 	for cell: Vector2i in cells:
 		var transforms: Array[Transform3D] = cells[cell]
 		var batch := _multimesh_glb(groups, REUSE + asset, "Cell_%d_%d" % [cell.x, cell.y], transforms)
+		_tint_plants(batch, colors, foliage_meshes, bark_surfaces)
 		for mesh: MultiMeshInstance3D in batch.get_children():
 			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var shadows := MultiMesh.new()
@@ -922,6 +1078,33 @@ func _build_trees(parent: Node3D, asset: String, group_name: String, trees: Arra
 		proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		batch.add_child(proxy)
 		_far(batch)
+
+
+func _tint_plants(batch: Node3D, colors: Dictionary, cache: Dictionary, bark_surfaces: Array[String] = []) -> void:
+	for instance: MultiMeshInstance3D in batch.get_children():
+		var source := instance.multimesh.mesh
+		if not cache.has(source):
+			var tinted := source.duplicate() as Mesh
+			for surface in tinted.get_surface_count():
+				var original := tinted.surface_get_material(surface) as StandardMaterial3D
+				if original:
+					var material := original.duplicate() as StandardMaterial3D
+					material.albedo_color = colors.get(original.resource_name, original.albedo_color)
+					material.uv1_triplanar = true
+					material.uv1_triplanar_sharpness = 5.0
+					material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					if bark_surfaces.has(original.resource_name):
+						material.albedo_texture = BARK_TEXTURE
+						material.uv1_scale = Vector3(0.94, 0.56, 0.94)
+						material.normal_enabled = true
+						material.normal_texture = BARK_NORMAL
+						material.normal_scale = 0.42
+					else:
+						material.albedo_texture = LEAF_TEXTURE
+						material.uv1_scale = Vector3.ONE * 0.72
+					tinted.surface_set_material(surface, material)
+			cache[source] = tinted
+		instance.multimesh.mesh = cache[source]
 
 
 ## 6각 저폴리 언덕.

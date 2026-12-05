@@ -71,6 +71,7 @@ static func forklift_snapshot(s: Contracts.VehicleState) -> Dictionary:
 		"wheel_travel": snappedf(s.wheel_travel, 0.001), "tip_risk": snappedf(s.tip_risk, 0.001),
 		"fork_tip_height": snappedf(s.fork_tip_height, 0.001), "lateral_accel": snappedf(s.lateral_accel, 0.01),
 		"load_mass": snappedf(s.load_mass, 0.1),
+		"gear": s.gear,
 		"flags": {"engine": s.engine_running, "key_state": s.key_state, "direction": s.direction,
 			"parking_brake": s.parking_brake, "seated": s.seated, "seat_belt": s.seat_belt,
 			"headlamps": s.headlamps, "beacon": s.beacon, "horn": s.horn, "brake_light": s.brake_light,
@@ -99,6 +100,7 @@ static func state_from_snapshot(f: Dictionary, tick := 0) -> Contracts.VehicleSt
 	s.fork_tip_height = float(f.get("fork_tip_height", 0.0))
 	s.lateral_accel = float(f.get("lateral_accel", 0.0))
 	s.load_mass = float(f.get("load_mass", 0.0))
+	s.gear = int(f.get("gear", Contracts.MAX_GEAR))
 	var fl: Dictionary = f.get("flags", {})
 	s.engine_running = bool(fl.get("engine", false))
 	s.key_state = int(fl.get("key_state", 0))

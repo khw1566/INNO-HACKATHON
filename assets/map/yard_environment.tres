@@ -1,0 +1,20 @@
+[gd_resource type="Environment" format=3]
+
+[ext_resource type="Sky" path="res://assets/map/afternoon_sky.tres" id="1"]
+
+[resource]
+resource_local_to_scene = true
+background_mode = 2
+sky = ExtResource("1")
+ambient_light_source = 3
+ambient_light_color = Color(0.8980392, 0.9098039, 0.8235294, 1)
+ambient_light_sky_contribution = 0.6
+ambient_light_energy = 0.63
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.71, 0.74, 0.77, 1)
+fog_sun_scatter = 0.16
+fog_density = 0.0028
+fog_sky_affect = 0.06
+fog_height = 2.0
+fog_height_density = 0.045

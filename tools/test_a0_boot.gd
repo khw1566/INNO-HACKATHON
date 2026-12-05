@@ -8,7 +8,7 @@ const MAIN := "res://scenes/main.tscn"
 const MARKERS := ["EyePoint", "ForkTip", "MastHinge", "ForkHook_L", "ForkHook_R",
 	"HeadlampMount_L", "HeadlampMount_R", "BeaconMount", "ExhaustOutlet"]
 const ACTIONS := ["steer_left", "steer_right", "throttle", "brake", "key_toggle", "key_start",
-	"dir_forward", "dir_neutral", "dir_reverse", "parking_brake", "lift_up", "lift_down",
+	"dir_forward", "dir_neutral", "dir_reverse", "gear_1", "gear_2", "gear_3", "parking_brake", "lift_up", "lift_down",
 	"tilt_back", "tilt_forward", "shift_left", "shift_right", "horn", "headlamps", "beacon",
 	"seat_belt", "phone_dismiss", "camera_toggle", "look_drag", "pause", "replay_toggle_play", "debug_night"]
 
@@ -60,25 +60,29 @@ func check_project() -> void:
 func check_contracts() -> void:
 	var input := Contracts.InputState.new()
 	var d := input.to_dict()
-	check(d.size() == 15, "InputState.to_dict() has 15 keys (got %d)" % d.size())
+	check(d.size() == 16, "InputState.to_dict() has 16 keys (got %d)" % d.size())
 	input.steer = 0.5
 	input.direction = 1
+	input.gear = 1
 	input.look = Vector2(1, 2)
 	var back := Contracts.InputState.from_dict(input.to_dict())
 	check(back.equals(input), "InputState round trip")
 	var delta := input.diff(Contracts.InputState.new())
-	check(delta.size() == 3 and delta.has("steer") and delta.has("look"), "InputState.diff delta keys")
+	check(delta.size() == 4 and delta.has("steer") and delta.has("look") and delta["gear"] == 1, "InputState.diff delta keys")
+	check(Contracts.InputState.from_dict({}).gear == Contracts.MAX_GEAR, "legacy input defaults to third gear")
 	var vs := Contracts.VehicleState.new()
 	vs.transform = Transform3D(Basis(Vector3.UP, 0.7), Vector3(1, 2, 3))
 	vs.speed_kmh = -4.5
+	vs.gear = 1
 	vs.load_id = "pallet_03"
 	vs.engine_rpm = 1200.0
 	vs.looking_back = true
 	var vd := vs.to_dict()
 	check(vd.has("pos") and vd.has("rot") and (vd["rot"] as Array).size() == 4, "VehicleState pos/rot")
-	check(vd.size() == 30, "VehicleState.to_dict() has 30 keys (got %d)" % vd.size())
+	check(vd.size() == 31, "VehicleState.to_dict() has 31 keys (got %d)" % vd.size())
 	var vs2 := Contracts.VehicleState.from_dict(JSON.parse_string(JSON.stringify(vd)))
 	check(vs2.transform.origin.is_equal_approx(vs.transform.origin) and vs2.load_id == "pallet_03" and is_equal_approx(vs2.speed_kmh, -4.5), "VehicleState JSON round trip")
+	check(vs2.gear == 1, "VehicleState gear round trip")
 	vd.erase("looking_back")
 	vd.erase("engine_rpm")
 	check(vs2.looking_back and not Contracts.VehicleState.from_dict(vd).looking_back, "VehicleState rear view round trip and legacy default")

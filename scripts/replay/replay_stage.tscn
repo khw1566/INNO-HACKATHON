@@ -10,25 +10,7 @@
 [ext_resource type="Script" path="res://scripts/perf/perf_governor.gd" id="8_perf"]
 [ext_resource type="Script" path="res://scripts/perf/perf_overlay.gd" id="9_overlay"]
 [ext_resource type="Script" path="res://scripts/camera/camera_rig.gd" id="10_camera"]
-
-[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_yard"]
-resource_local_to_scene = true
-sky_top_color = Color(0.447, 0.635, 0.807, 1)
-sky_horizon_color = Color(0.827, 0.882, 0.875, 1)
-ground_bottom_color = Color(0.604, 0.631, 0.576, 1)
-
-[sub_resource type="Sky" id="Sky_yard"]
-resource_local_to_scene = true
-sky_material = SubResource("ProceduralSkyMaterial_yard")
-
-[sub_resource type="Environment" id="Environment_yard"]
-resource_local_to_scene = true
-background_mode = 2
-sky = SubResource("Sky_yard")
-ambient_light_source = 3
-ambient_light_sky_contribution = 0.6
-ambient_light_energy = 0.63
-tonemap_mode = 2
+[ext_resource type="Environment" path="res://assets/map/yard_environment.tres" id="yard_weather"]
 
 [node name="ReplayStage" type="Node3D"]
 script = ExtResource("1_stage")
@@ -55,13 +37,13 @@ current = true
 fov = 60.0
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-rotation_degrees = Vector3(-50, -38, 0)
-light_color = Color(1, 0.945, 0.863, 1)
+rotation_degrees = Vector3(-18, -28, 0)
+light_color = Color(1, 0.88, 0.73, 1)
 light_energy = 1.15
 shadow_enabled = true
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
-environment = SubResource("Environment_yard")
+environment = ExtResource("yard_weather")
 
 [node name="ReplayPlayer" type="Node" parent="." node_paths=PackedStringArray("scene_root")]
 script = ExtResource("6_player")

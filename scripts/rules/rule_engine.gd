@@ -19,6 +19,7 @@ var _max_speed := 0.0
 var _max_risk := 0.0
 var _violations: Array[Dictionary] = []
 var _segments: Dictionary = {}
+var _handling_since: Dictionary = {}
 var _zones: Dictionary = {}
 var _hazards: Dictionary = {}
 var _hazard_moments: Array[Dictionary] = []
@@ -184,8 +185,13 @@ func _check_vehicle(snapshot: Dictionary) -> void:
 	_segment("R03", "risk", risk >= float(_rules.R03.tip_risk_warn),
 		"전도 위험 수치가 기준을 넘었습니다.", {"tip_risk": risk})
 	var lateral := absf(float(_vehicle.get("lateral_accel", 0.0)))
-	var raised_speed := height > float(_rules.R04.raised_fork_m) and speed > float(_rules.R04.raised_speed_kmh)
-	var fast_turn := lateral > float(_rules.R04.lateral_accel)
+	var handling: Dictionary = _rules.R04
+	var raised_speed := _handling_sustained("raised",
+		height > float(handling.raised_fork_m) and speed > float(handling.raised_speed_kmh),
+		float(handling.raised_hold_s))
+	var fast_turn := _handling_sustained("turn",
+		speed >= float(handling.turn_min_speed_kmh) and lateral > float(handling.lateral_accel),
+		float(handling.turn_hold_s))
 	_segment("R04", "handling", fast_turn or raised_speed,
 		"횡가속이 급조작 기준을 넘었습니다." if fast_turn else "포크를 높이 올린 상태에서 빠르게 이동했습니다.",
 		{"lateral_accel": lateral, "fork_height_m": height, "speed_kmh": speed})
@@ -307,6 +313,15 @@ func _parking_finding(id: String, active: bool, detail: String, evidence: Dictio
 	elif not _parking_findings.has(id):
 		_parking_findings[id] = true
 		_add("R09", _tick, detail, evidence)
+
+
+func _handling_sustained(key: String, active: bool, hold_s: float) -> bool:
+	if not active:
+		_handling_since.erase(key)
+		return false
+	if not _handling_since.has(key):
+		_handling_since[key] = _tick
+	return _tick - int(_handling_since[key]) >= _ticks(hold_s)
 
 
 func _segment(id: String, key: String, active: bool, detail: String, evidence: Dictionary) -> void:

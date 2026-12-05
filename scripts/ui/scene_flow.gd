@@ -12,6 +12,7 @@ const ExcavatorSave = preload("res://excavator/scripts/site_save.gd")
 
 const LOBBY := "res://scenes/lobby.tscn"
 const MAIN := "res://scenes/main.tscn"
+const TUTORIAL := "res://scenes/forklift_tutorial.tscn"
 const EXCAVATOR := "res://excavator/scenes/site.tscn"
 const RESULTS := "res://scenes/results.tscn"
 const REPLAY := "res://scenes/replay_viewer.tscn"
@@ -58,6 +59,10 @@ func start_shift() -> void:
 		config.seed = int(scenario.get("seed", config.seed))
 		get_tree().root.get_node("NightCycle").set_night(1.0 if scenario.get("night", false) else 0.0, true)
 	_change(MAIN)
+
+
+func start_tutorial() -> void:
+	_change(TUTORIAL)
 
 
 func start_excavator(snapshot: Dictionary = {}) -> void:

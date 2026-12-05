@@ -16,7 +16,7 @@ const Markers := preload("res://scripts/vehicle/vehicle_markers.gd")
 const Sounds := preload("res://scripts/vehicle/vehicle_sounds.gd")
 const CockpitPickerScript := preload("res://scripts/input/cockpit_picker.gd")
 
-## 전도 후 TIP_LOCK_DELAY초 뒤 한 번 발신(A0가 결과 화면으로 전환).
+## 전도 동작과 쓰러진 자세 표시가 끝나면 한 번 발신.
 signal tip_locked
 signal state_updated(state)
 
@@ -24,6 +24,8 @@ signal state_updated(state)
 @export var visual_scene: PackedScene
 ## 실제 리그의 최저 포크 위치를 팔레트 포켓에 맞추는 정규화 리프트 보정값.
 @export_range(0.0, 0.1) var visual_lift_min := 0.0
+## 0이면 변속단의 기존 최고 속도를 사용한다.
+@export var speed_ceiling_kmh := 0.0
 
 var state := Contracts.VehicleState.new()
 var last_input := Contracts.InputState.new()
@@ -40,6 +42,7 @@ var tipped := false
 var tip_lock := false
 var frozen := false
 var camera_rig: Node = null
+var input_filter: Callable
 
 var visual: Node3D
 var input_router: InputRouterScript
@@ -61,6 +64,9 @@ var _assist := 1.0
 var _drive_level := 0.0  # 엔진 응답(액셀 → 구동력) 지연 상태
 var _tip_timer := 0.0
 var _tip_lock_timer := 0.0
+var _tip_view_timer := 0.0
+var _tip_axis_local := Vector3.ZERO
+var _tip_rolling := false
 var _last_block_reason := ""
 var _collision_cooldown := {}  # instance_id -> 남은 초
 var _fork_impact_pending := false
@@ -104,7 +110,6 @@ func _ready() -> void:
 	if not GameConfig.difficulty_changed.is_connected(_on_difficulty_changed):
 		GameConfig.difficulty_changed.connect(_on_difficulty_changed)
 	_pose_visual(0.0)
-	state.fork_tip_height = _fork_tip.global_position.y
 
 
 ## main이 설정한 스폰을 물리 서버에도 반영한다.
@@ -234,6 +239,8 @@ func _build_fork_body() -> void:
 		_fork_shapes.append([cs, s[1], Transform3D(Basis.IDENTITY, s[3]), impact_shape])
 	wheels.exclude = [fork_body.get_rid()]
 	load_model.setup(self, fork_body, _fork_mount, blades)
+	load_model.load_changed.connect(func(_attached: bool) -> void:
+		wheels.compute_static_targets(mass, center_of_mass))
 	# 센서
 	fork_sensor = _sensor("ForkSensor", Contracts.LAYER_CARGO, Vector3(0, 0.4, 0.9), 1.0)
 	proximity_sensor = _sensor("ProximitySensor", Contracts.LAYER_NPC, Vector3(0, 1.0, 0.6), P.PROXIMITY_RADIUS)
@@ -296,17 +303,22 @@ func reset_to(xf: Transform3D) -> void:
 	tip_model.reset()
 	tipped = false
 	tip_lock = false
+	tip_warning = false
 	_tip_timer = 0.0
 	_tip_lock_timer = 0.0
+	_tip_view_timer = 0.0
+	_tip_axis_local = Vector3.ZERO
+	_tip_rolling = false
 	_last_block_reason = ""
 	_fork_impact_pending = false
 	state = Contracts.VehicleState.new()
+	state.gear = input_router.gear
 	state.transform = xf
 	last_input = Contracts.InputState.new()
+	last_input.gear = state.gear
 	_drive_level = 0.0
 	_sounds.stop_engine()
 	_pose_visual(0.0)
-	state.fork_tip_height = _fork_tip.global_position.y
 	_sync_fork_body()
 
 
@@ -330,18 +342,22 @@ func apply_snapshot(d: Dictionary) -> void:
 	state.tip_risk = float(d.get("tip_risk", state.tip_risk))
 	state.steer_angle = float(d.get("steer_angle", state.steer_angle))
 	state.wheel_travel = float(d.get("wheel_travel", state.wheel_travel))
+	state.gear = int(d.get("gear", Contracts.MAX_GEAR))
 	var flags: Dictionary = d.get("flags", d)
 	for k in ["headlamps", "beacon", "horn", "brake_light", "engine_running", "seat_belt", "parking_brake", "looking_back"]:
 		if flags.has(k):
 			state.set(k, bool(flags[k]))
 	if flags.has("engine"):
 		state.engine_running = bool(flags["engine"])
+	var recorded_direction := Contracts.DIR_NEUTRAL
 	if d.get("input") is Dictionary:
 		last_input = Contracts.InputState.from_dict(d["input"])
+		recorded_direction = last_input.direction
 		state.looking_back = bool(flags.get("looking_back", absf(last_input.look.x) > deg_to_rad(100.0)))
+	state.direction = int(flags.get("direction", recorded_direction))
+	state.interlock_reason = str(flags.get("interlock", flags.get("interlock_reason", "")))
 	hydraulics.reset(state.lift, state.tilt, state.side_shift)
 	_pose_visual(0.0)
-	state.fork_tip_height = _fork_tip.global_position.y
 	_sync_fork_body()
 
 
@@ -354,6 +370,8 @@ func _physics_process(dt: float) -> void:
 		return
 	# 1. 입력
 	var input: Contracts.InputState = _override.duplicate_state() if _override != null else input_router.sample(dt)
+	if input_filter.is_valid():
+		input_filter.call(input)
 	last_input = input
 	var speed_kmh := _forward_speed() * 3.6
 	# 2. 인터록
@@ -375,33 +393,58 @@ func _physics_process(dt: float) -> void:
 	var drive := 0.0
 	var brake := input.service_brake
 	var throttle := input.throttle if brake < 0.05 else 0.0
-	if il["drive_allowed"]:
-		var dir: int = il["active_direction"]
-		var vmax := (P.MAX_SPEED_FWD_KMH if dir > 0 else P.MAX_SPEED_REV_KMH) / 3.6
-		var ratio := clampf((_forward_speed() * dir) / vmax, 0.0, 1.0)
+	var dir: int = il["active_direction"]
+	var speed := _forward_speed()
+	var top_speed := _gear_speed_kmh(dir, input.gear) / 3.6
+	if il["drive_allowed"] and throttle > 0.0:
+		var ratio := clampf(speed * dir / top_speed, 0.0, 1.0)
 		var taper := 1.0 - ratio * ratio * ratio
 		_drive_level = move_toward(_drive_level, throttle, P.ENGINE_SPOOL_RATE * dt)
-		drive = _drive_level * P.DRIVE_FORCE_MAX * taper * dir
+		# 정격 하중까지 추가 질량에 비례해 저속 구동력을 보정한다.
+		var drive_scale := minf(mass, P.MASS + P.RATED_LOAD) / P.MASS
+		drive = _drive_level * P.DRIVE_FORCE_MAX * drive_scale * taper * dir
 	else:
 		_drive_level = 0.0
-	var engine_brake: bool = interlock.engine_running and throttle < 0.05 and il["active_direction"] != 0
-	var steer := input.steer
-	wheels.apply_forces(self, drive, brake, input.parking_brake, engine_brake, steer)
-	_apply_stability(dt)
-	# 7. 전도
-	tip_model.update(self, dt, load_model.load_mass, load_model.load_com_local(), fork_height)
-	_update_tip(dt)
+	var above_gear_speed := speed * dir > top_speed + 0.05
+	var engine_brake: bool = interlock.engine_running and dir != 0 and (throttle < 0.05 or above_gear_speed)
+	var steer := input.steer * lerpf(1.0, 0.66, smoothstep(3.0, 10.0, absf(speed) * 3.6))
+	if not tipped:
+		wheels.apply_forces(self, drive, brake, input.parking_brake, engine_brake, steer)
+		# 7. 전도
+		tip_model.update(self, dt, load_model.load_mass, load_model.load_com_local(), fork_height)
+		_update_tip(dt, input.steer, speed_kmh)
+		_apply_stability(dt)
+	elif _tip_rolling and global_basis.y.dot(Vector3.UP) > cos(deg_to_rad(P.TIP_WHEEL_RELEASE_DEG)):
+		wheels.apply_forces(self, 0.0, 0.0, false, false, 0.0)
+	else:
+		wheels.front_speed = 0.0
 	# 8. 상태·리그·이벤트
-	_update_state(input, il, dt)
+	_update_state(input, il, steer, dt)
 	_pose_visual(dt)
 	_update_collision_cooldowns(dt)
 	_update_proximity(dt)
 	_sounds.update(state, tip_warning and str(GameConfig.get_param("tip_warning", "audio")) == "audio", dt)
 	state_updated.emit(state)
+	if tipped and not tip_lock:
+		_advance_rollover(dt)
 
 
 func _forward_speed() -> float:
 	return linear_velocity.dot(global_transform.basis.z.normalized())
+
+
+func _gear_speed_kmh(direction: int, gear: int) -> float:
+	var speeds := P.REVERSE_GEAR_SPEEDS if direction < 0 else P.FORWARD_GEAR_SPEEDS
+	var gear_speed: float = speeds[clampi(gear, Contracts.MIN_GEAR, Contracts.MAX_GEAR) - 1]
+	return minf(gear_speed, speed_ceiling_kmh) if speed_ceiling_kmh > 0.0 else gear_speed
+
+
+func _integrate_forces(physics: PhysicsDirectBodyState3D) -> void:
+	if speed_ceiling_kmh <= 0.0:
+		return
+	var velocity := physics.linear_velocity
+	var flat := Vector3(velocity.x, 0.0, velocity.z).limit_length(speed_ceiling_kmh / 3.6)
+	physics.linear_velocity = Vector3(flat.x, velocity.y, flat.z)
 
 
 func _apply_stability(_dt: float) -> void:
@@ -424,44 +467,69 @@ func _apply_stability(_dt: float) -> void:
 	apply_torque(torque)
 
 
-func _update_tip(dt: float) -> void:
+func _update_tip(dt: float, steer: float, speed_kmh: float) -> void:
 	var risk: float = tip_model.tip_risk
 	tip_warning = risk > P.TIP_WARN
-	if tipped:
-		if not tip_lock:
-			_tip_lock_timer += dt
-			if _tip_lock_timer >= P.TIP_LOCK_DELAY:
-				tip_lock = true
-				tip_locked.emit()
+	if _fork_tip.global_position.y - global_position.y >= P.TIP_HIGH_FORK_M \
+			and absf(speed_kmh) >= P.TIP_HIGH_SPEED_KMH and absf(steer) >= P.TIP_SHARP_STEER:
+		start_lateral_rollover(steer, "high_fork_turn")
 		return
 	if risk >= 1.0:
 		_tip_timer += dt
 		if _tip_timer >= P.TIP_HOLD:
-			_tip_over(risk)
+			_tip_over(tip_model.critical_edge, risk, "stability")
 	else:
 		_tip_timer = 0.0
 
 
-func _tip_over(risk: float) -> void:
+## 조향의 바깥쪽으로 전도. 튜토리얼의 저속 시연도 같은 물리 동작을 사용한다.
+func start_lateral_rollover(steer: float, trigger: String) -> void:
+	_tip_over(1 if steer > 0.0 else 2, maxf(1.0, tip_model.tip_risk), trigger)
+
+
+func _tip_over(edge: int, risk: float, trigger: String) -> void:
+	if tipped:
+		return
 	tipped = true
-	var edge: int = tip_model.critical_edge
-	var b := global_transform.basis
-	var cause := "lateral"
-	var torque_axis := Vector3.ZERO
+	tip_warning = false
+	tip_model.tip_risk = risk
+	_tip_rolling = true
 	match edge:
 		0:
-			cause = "forward"
-			torque_axis = b.x.normalized()  # 앞으로 숙임
+			_tip_axis_local = Vector3.RIGHT
 		1:
-			torque_axis = b.z.normalized()  # -X(오른쪽)으로 넘어짐
+			_tip_axis_local = Vector3.BACK  # -X(운전자 오른쪽)
 		2:
-			torque_axis = -b.z.normalized()  # +X(왼쪽)으로 넘어짐
-	apply_torque_impulse(torque_axis * P.TIP_ROLL_IMPULSE)
+			_tip_axis_local = Vector3.FORWARD  # +X(운전자 왼쪽)
+	apply_torque_impulse(global_basis * _tip_axis_local * P.TIP_ROLL_IMPULSE)
+	if is_instance_valid(camera_rig):
+		camera_rig.show_rollover(_tip_axis_local.z)
 	var carried_mass := load_model.load_mass
 	if load_model.is_attached():
 		load_model.drop_fell("tip_over")
-	EventBus.emit_event(&"tip_over", {"tip_risk": risk, "cause": cause, "speed_kmh": state.speed_kmh,
-		"load_mass": carried_mass, "fork_height": state.fork_tip_height})
+	EventBus.emit_event(&"tip_over", {"tip_risk": risk, "cause": "forward" if edge == 0 else "lateral",
+		"trigger": trigger, "speed_kmh": _forward_speed() * 3.6, "load_mass": carried_mass,
+		"pos": [global_position.x, global_position.y, global_position.z], "roll_side": _tip_axis_local.z,
+		"fork_height": _fork_tip.global_position.y - global_position.y})
+
+
+func _advance_rollover(dt: float) -> void:
+	_tip_lock_timer += dt
+	var on_side := global_basis.y.dot(Vector3.UP) <= cos(deg_to_rad(P.TIP_ROLL_RELEASE_DEG))
+	if on_side or _tip_lock_timer >= P.TIP_SETTLE_TIMEOUT:
+		_tip_rolling = false
+	elif global_basis.y.dot(Vector3.UP) > cos(deg_to_rad(P.TIP_WHEEL_RELEASE_DEG)):
+		_tip_rolling = true  # 장애물 접촉 후 다시 일어서는 경우 회전을 이어 간다.
+	if _tip_rolling:
+		apply_torque(global_basis * _tip_axis_local * P.TIP_ROLL_TORQUE)
+	var settled := on_side and linear_velocity.length() < 0.35 and angular_velocity.length() < 0.35
+	if settled or _tip_lock_timer >= P.TIP_SETTLE_TIMEOUT:
+		_tip_view_timer += dt
+	else:
+		_tip_view_timer = 0.0
+	if _tip_view_timer >= P.TIP_VIEW_SECONDS:
+		tip_lock = true
+		tip_locked.emit()
 
 
 func _emit_interlock(input: Contracts.InputState, il: Dictionary) -> void:
@@ -479,24 +547,24 @@ func _emit_interlock(input: Contracts.InputState, il: Dictionary) -> void:
 		EventBus.emit_event(&"interlock_blocked", {"reason": why})
 
 
-func _update_state(input: Contracts.InputState, il: Dictionary, dt: float) -> void:
+func _update_state(input: Contracts.InputState, il: Dictionary, steer: float, dt: float) -> void:
 	state.tick = SimClock.tick
 	state.transform = global_transform
 	state.linear_velocity = linear_velocity
 	state.angular_velocity = angular_velocity
 	state.speed_kmh = _forward_speed() * 3.6
-	state.steer_angle = input.steer * deg_to_rad(P.MAX_STEER_DEG)
+	state.steer_angle = steer * deg_to_rad(P.MAX_STEER_DEG)
 	state.wheel_travel += wheels.front_speed * dt
 	state.lift = hydraulics.lift
 	state.tilt = hydraulics.tilt
 	state.side_shift = hydraulics.side_shift
-	state.fork_tip_height = _fork_tip.global_position.y
 	state.load_attached = load_model.is_attached()
 	state.load_id = load_model.load_id
 	state.load_mass = load_model.load_mass
 	state.tip_risk = tip_model.tip_risk
 	state.lateral_accel = tip_model.accel_local.x
 	state.engine_running = interlock.engine_running
+	state.gear = clampi(input.gear, Contracts.MIN_GEAR, Contracts.MAX_GEAR)
 	_update_engine_rpm(input.throttle, int(il["active_direction"]), input.parking_brake, dt)
 	state.key_state = input.key_state
 	state.direction = il["active_direction"]
@@ -517,7 +585,7 @@ func _update_engine_rpm(throttle: float, direction: int, parked: bool, dt: float
 		return
 	var demand := clampf(throttle, 0.0, 1.0)
 	if direction != 0 and not parked and not tipped:
-		var top_speed := P.MAX_SPEED_FWD_KMH if direction > 0 else P.MAX_SPEED_REV_KMH
+		var top_speed := _gear_speed_kmh(direction, state.gear)
 		var speed_fraction := clampf(state.speed_kmh * direction / top_speed, 0.0, 1.0)
 		demand = maxf(demand, speed_fraction * 0.35)
 	var target_rpm := lerpf(P.ENGINE_IDLE_RPM, P.ENGINE_MAX_RPM, demand)
@@ -528,6 +596,7 @@ func _update_engine_rpm(throttle: float, direction: int, parked: bool, dt: float
 
 func _pose_visual(_dt: float) -> void:
 	if visual == null or not visual.has_method("pose_controls"):
+		state.fork_tip_height = _fork_tip.global_position.y
 		return
 	var i := last_input
 	visual.pose_controls(i.steer, i.throttle, i.service_brake, i.key_state, i.direction, i.parking_brake,
@@ -535,6 +604,9 @@ func _pose_visual(_dt: float) -> void:
 	visual.pose_wheels(state.steer_angle / deg_to_rad(P.MAX_STEER_DEG), state.wheel_travel)
 	visual.pose_mechanisms(_visual_lift(state.lift), state.tilt, state.side_shift)
 	visual.pose_lights(state.headlamps, 1.0 if state.brake_light else 0.0, state.beacon, _time)
+	state.fork_tip_height = _fork_tip.global_position.y
+	if visual.has_method("pose_instruments"):
+		visual.pose_instruments(state)
 
 
 func _visual_lift(lift: float) -> float:

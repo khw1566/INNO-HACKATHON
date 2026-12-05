@@ -36,8 +36,11 @@ func _check(map: Node3D) -> void:
 	else:
 		var sp := map.get_node("Markers/PlayerSpawn") as Node3D
 		var fwd := sp.global_transform.basis * Vector3.BACK  # 지게차 +Z
-		if fwd.dot(Vector3.FORWARD) < 0.99:
-			_fail("PlayerSpawn +Z가 북쪽(−Z)을 향하지 않음: %s" % fwd)
+		if fwd.dot(Vector3.RIGHT) < 0.95:
+			_fail("PlayerSpawn +Z가 야드 동쪽을 향하지 않음: %s" % fwd)
+		for distance in [-2.0, 0.0, 2.0, 12.0]:
+			if map.zone_at(sp.position + fwd * distance) != "yard":
+				_fail("PlayerSpawn %s m 지점이 일반 주행 구역 밖에 있음" % distance)
 	if map.get_node_or_null("Markers/TruckBed") == null:
 		_fail("Markers/TruckBed 없음")
 	for cam in ["Top", "Dock", "Warehouse", "Gate"]:

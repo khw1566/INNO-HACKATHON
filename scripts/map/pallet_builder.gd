@@ -4,17 +4,23 @@ extends RefCounted
 ## 원점 = 팔레트 바닥 중심. 포크 포켓은 로컬 ±Z 방향으로 뚫려 있고 중심 간격 0.60 m(포크 간격과 일치).
 
 const PropBuilder := preload("res://scripts/map/prop_builder.gd")
+const PALLET_SURFACE := preload("res://assets/materials/pallet_surface.tres")
+# 셰이더는 정점 색의 알파를 불투명 표면 재질 선택에 사용한다.
+const SURFACE_WOOD := 0.25
+const SURFACE_CARDBOARD := 0.50
+const SURFACE_DRUM := 0.75
+const SURFACE_CANVAS := 0.94
 
 const PALLET_SIZE := Vector3(1.10, 0.15, 1.10)
 const PALLET_MASS := 25.0
 const DECK_T := 0.022
 const BOTTOM_T := 0.028
 const BLOCK_H := 0.10
-const POCKET_W := 0.30
-const POCKET_H := 0.10  # 포켓 충돌 높이(바닥 ~ 상판 충돌면)
-const POCKET_CENTER_X := 0.30  # 포켓 중심 ±0.30 → 간격 0.60
-const CENTER_COL_W := 0.30
-const OUTER_COL_W := 0.10
+const POCKET_H := 0.115  # 바닥에서 상판 충돌면까지 높이
+const CENTER_COL_W := 0.24
+const OUTER_COL_W := 0.08
+const POCKET_W := PALLET_SIZE.x * 0.5 - OUTER_COL_W - CENTER_COL_W * 0.5
+const POCKET_CENTER_X := CENTER_COL_W * 0.5 + POCKET_W * 0.5
 const FRICTION := 0.8
 const COLLISION_MARGIN := 0.001  # 5 cm 상판과 좁은 블록 열의 평평한 적층 접촉면을 보존한다.
 
@@ -63,7 +69,7 @@ static func build(cargo_type: String, cargo_id: String) -> RigidBody3D:
 		body.add_child(cs)
 		com = (com * PALLET_MASS + cargo_center * cargo_mass) / (PALLET_MASS + cargo_mass)
 
-	kit.to_instance(body, "Visual")
+	kit.to_instance(body, "Visual").material_override = PALLET_SURFACE
 	body.mass = PALLET_MASS + cargo_mass
 	body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	body.center_of_mass = com
@@ -75,14 +81,26 @@ static func build(cargo_type: String, cargo_id: String) -> RigidBody3D:
 	body.set_meta("mass_kg", body.mass)
 	body.set_meta("com_offset", com)
 	body.set_meta("pocket_top", POCKET_H)
+	body.set_meta("pocket_center_x", POCKET_CENTER_X)
+	body.set_meta("pocket_half_width", POCKET_W * 0.5)
 	body.set_meta("top_height", PALLET_SIZE.y + cargo_size.y)
 	body.add_to_group(Contracts.GROUP_CARGO)
 	return body
 
 
+## 배경 소품용 외형. 미션 화물의 바디와 포크 센서는 생성하지 않는다.
+static func place_static_visual(parent: Node3D, node_name: String, cargo_type: String, xf: Transform3D) -> void:
+	var kit := PropBuilder.kit()
+	_pallet_visual(kit)
+	_cargo_visual(kit, cargo_type, CARGO_TYPES[cargo_type]["size"])
+	var visual := kit.to_instance(parent, node_name)
+	visual.transform = xf
+	visual.material_override = PALLET_SURFACE
+
+
 static func _pallet_visual(kit) -> void:
-	var wood := PropBuilder.color("wood")
-	var wood_d := PropBuilder.color("wood_dark")
+	var wood := Color(PropBuilder.color("wood"), SURFACE_WOOD)
+	var wood_d := Color(PropBuilder.color("wood_dark"), SURFACE_WOOD)
 	var hz := PALLET_SIZE.z * 0.5
 	# 상판 갑판재 5장(X 방향으로 길게, Z로 나열)
 	var board_w := 0.16
@@ -99,14 +117,14 @@ static func _pallet_visual(kit) -> void:
 			kit.box(Vector3(cx, BOTTOM_T + BLOCK_H * 0.5, bz), Vector3(cw, BLOCK_H, depth), wood_d)
 
 
-## [중심 x, 폭] 블록 열 3개. 포켓(±0.15~±0.45)이 비도록 배치.
+## 블록 열 3개의 [중심 x, 폭]. 중앙 블록과 바깥 블록 사이가 포크 포켓이다.
 static func _column_specs() -> Array:
 	var hx := PALLET_SIZE.x * 0.5
 	return [[-hx + OUTER_COL_W * 0.5, OUTER_COL_W], [0.0, CENTER_COL_W], [hx - OUTER_COL_W * 0.5, OUTER_COL_W]]
 
 
 static func _pallet_shapes(body: RigidBody3D) -> void:
-	# 충돌 상판은 포켓 천장(0.10 m)까지 두껍게: 얇은 박스의 침투를 줄이고 포켓 높이 0.10 m를 맞춘다.
+	# 충돌 상판의 하면이 포켓 천장을 이룬다.
 	var deck_t := PALLET_SIZE.y - POCKET_H
 	var deck := CollisionShape3D.new()
 	deck.name = "DeckShape"
@@ -154,7 +172,7 @@ static func _cargo_visual(kit, cargo_type: String, size: Vector3) -> void:
 	match cargo_type:
 		"boxes":
 			# 2 × 2 × 2 상자 더미
-			var c := PropBuilder.color("cardboard")
+			var c := Color(PropBuilder.color("cardboard"), SURFACE_CARDBOARD)
 			var c2 := c.darkened(0.08)
 			var cell := size / 2.0
 			for ix in range(2):
@@ -163,13 +181,13 @@ static func _cargo_visual(kit, cargo_type: String, size: Vector3) -> void:
 						var p := Vector3(-size.x * 0.5 + cell.x * (ix + 0.5), y0 + cell.y * (iy + 0.5), -size.z * 0.5 + cell.z * (iz + 0.5))
 						kit.box(p, cell - Vector3(0.02, 0.01, 0.02), c if (ix + iy + iz) % 2 == 0 else c2)
 		"sacks":
-			var s := PropBuilder.color("sack")
+			var s := Color(PropBuilder.color("sack"), SURFACE_CANVAS)
 			for iy in range(3):
 				for ix in range(2):
 					var p := Vector3(-0.25 + ix * 0.5, y0 + 0.1 + iy * 0.2, 0)
 					kit.box(p, Vector3(0.48, 0.19, 0.98), s if (ix + iy) % 2 == 0 else s.darkened(0.07))
 		"drums":
-			var d := PropBuilder.color("drum")
+			var d := Color(PropBuilder.color("drum"), SURFACE_DRUM)
 			for ix in [-1, 1]:
 				for iz in [-1, 1]:
 					var base := Vector3(ix * DRUM_RADIUS, y0, iz * DRUM_RADIUS)

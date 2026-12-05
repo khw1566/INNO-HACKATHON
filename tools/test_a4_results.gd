@@ -60,6 +60,11 @@ func run() -> void:
 		finish()
 		return
 	check(replay.available and replay.player.current_tick == target_tick, "viewer starts five seconds before the selected violation")
+	var recorded := ReplayProbe.state_from_snapshot(replay.player.interpolated_snapshot(target_tick)["forklift"])
+	check(replay.vehicle.is_visible_in_tree()
+		and replay.vehicle.global_position.is_equal_approx(recorded.transform.origin),
+		"vehicle first appears at the selected recorded pose")
+	check(replay.play_button.is_visible_in_tree(), "replay controls are visible on entry")
 	check(replay.trail.trail_points().size() > 2, "viewer builds the recorded vehicle trail")
 	replay.skip(5)
 	check(replay.player.current_tick == target_tick + 5 * Contracts.PHYSICS_HZ and replay.warning.visible, "skip updates player and violation card")
@@ -110,6 +115,15 @@ func verify_saved_recording(flow: Node) -> void:
 				check(replay.available and replay.player.path == file, "opens a saved recording from the lobby")
 				flow.back_from_replay()
 				await scene_at(flow.LOBBY)
+		flow.open_replay(file + ".missing", -1, "lobby")
+		var unavailable := await scene_at(flow.REPLAY)
+		if unavailable:
+			check(not unavailable.available and not unavailable.vehicle.is_visible_in_tree(),
+				"a missing recording does not display the uninitialized vehicle")
+			check(not unavailable.status.text.is_empty() and unavailable.rig.mode == "fixed",
+				"a missing recording shows an error and the factory overview")
+			flow.back_from_replay()
+			await scene_at(flow.LOBBY)
 	DirAccess.remove_absolute(file)
 	if FileAccess.file_exists(sidecar):
 		DirAccess.remove_absolute(sidecar)

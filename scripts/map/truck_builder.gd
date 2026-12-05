@@ -5,6 +5,7 @@ extends RefCounted
 
 const PropBuilder := preload("res://scripts/map/prop_builder.gd")
 const TruckVisual := preload("res://assets/props/wingbody_truck.glb")
+const TRUCK_COATING := preload("res://assets/materials/truck_coating.tres")
 
 const BED_HEIGHT := 1.25
 const BED_LENGTH := 10.0
@@ -33,6 +34,8 @@ static func build(slot_prefix: String, zone_id: String) -> Node3D:
 	root.name = "Truck25t"
 	var visual := TruckVisual.instantiate() as Node3D
 	visual.name = "Visual"
+	for part: MeshInstance3D in visual.find_children("*", "MeshInstance3D", true, false):
+		part.material_override = TRUCK_COATING
 	root.add_child(visual)
 
 	var cab_x0 := -TOTAL_LENGTH * 0.5

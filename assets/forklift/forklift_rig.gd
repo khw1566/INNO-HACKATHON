@@ -1,7 +1,11 @@
 extends Node3D
 class_name ForkliftRig
-## Articulated asset assembly. Inputs here drive transforms only.
+## Articulated asset assembly. Control inputs drive transforms and lamps.
 
+const WORN_ENAMEL := preload("res://assets/materials/forklift_enamel.tres")
+const TYRE_RUBBER := preload("res://assets/materials/forklift_rubber.tres")
+const WORKED_STEEL := preload("res://assets/materials/forklift_steel.tres")
+const CabDisplay := preload("res://assets/forklift/cab_display.gd")
 const MAST := "OuterMast"
 const INNER := MAST + "/InnerMast"
 const CARRIAGE := INNER + "/Carriage"
@@ -16,9 +20,18 @@ var beacon_material: StandardMaterial3D
 var beacon_rotor: Node3D
 var side_shift_installed := false
 var cockpit_detail_visible := true
+var cab_display_viewport: SubViewport
+var cab_display: CabDisplay
 
 
 func _ready() -> void:
+	for module_path in ["Chassis/Visual", "Counterweight/Visual", "CabFrame/Visual"]:
+		_apply_palette_finish(get_node(module_path), WORN_ENAMEL)
+	for module_path in [MAST, "FrontAxle/Visual", "RearAxle/Visual", "TiltCylinderL/Visual", "TiltCylinderR/Visual"]:
+		_apply_palette_finish(get_node(module_path), WORKED_STEEL)
+	for side in ["L", "R"]:
+		_apply_palette_finish(get_node("FrontAxle/FrontWheel" + side), TYRE_RUBBER)
+		_apply_palette_finish(get_node("RearAxle/Steer%s/RearWheel%s" % [side, side]), TYRE_RUBBER)
 	for entry in [
 		["wheel", CAB + "SteeringWheel", "WheelSpin"],
 		["horn", CAB + "SteeringWheel", "HornButton"],
@@ -67,10 +80,55 @@ func _ready() -> void:
 	pose_mechanisms(0.0, 0.0, 0.0)
 	pose_controls(0.0, 0.0, 0.0, 0, 0, true, 0.0, 0.0, 0.0)
 	pose_lights(false, 0.0, false, 0.0)
+	_mount_cab_display()
+
+
+func _apply_palette_finish(module: Node, material: ShaderMaterial) -> void:
+	for part: MeshInstance3D in module.find_children("*", "MeshInstance3D", true, false):
+		for surface in part.mesh.get_surface_count():
+			var finish := part.get_active_material(surface) as StandardMaterial3D
+			if finish and finish.albedo_texture and finish.albedo_texture.get_height() == 1:
+				part.set_surface_override_material(surface, material)
 
 
 func socket(module_path: String, node_name: String) -> Node3D:
 	return get_node(module_path).find_child(node_name, true, false) as Node3D
+
+
+func _mount_cab_display() -> void:
+	var face := socket(CAB + "Instrument", "DisplaySurface") as MeshInstance3D
+	if face == null:
+		return
+	var bounds := face.get_aabb()
+	cab_display_viewport = SubViewport.new()
+	cab_display_viewport.name = "DisplayViewport"
+	cab_display_viewport.size = CabDisplay.RESOLUTION
+	cab_display_viewport.disable_3d = true
+	cab_display_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	face.add_child(cab_display_viewport)
+	cab_display = CabDisplay.new()
+	cab_display_viewport.add_child(cab_display)
+
+	var screen := MeshInstance3D.new()
+	screen.name = "LiveDisplay"
+	var quad := QuadMesh.new()
+	# Leave the curved bezel around the flat +Z face of the mesh.
+	quad.size = Vector2(bounds.size.x, bounds.size.y) - Vector2(0.014, 0.005)
+	screen.mesh = quad
+	screen.position = bounds.get_center()
+	screen.position.z = bounds.end.z + 0.001
+	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_texture = cab_display_viewport.get_texture()
+	screen.material_override = material
+	face.add_child(screen)
+	pose_instruments(Contracts.VehicleState.new())
+
+
+func pose_instruments(state: Contracts.VehicleState) -> void:
+	if cab_display and cab_display.update_from_state(state) and cockpit_detail_visible:
+		cab_display_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _instance_emissive(module_path: String, mesh_name: String) -> StandardMaterial3D:
@@ -101,6 +159,8 @@ func set_cockpit_detail_visible(visible: bool) -> void:
 	for part in $CabFrame.get_children():
 		if part.is_in_group("cockpit_detail"):
 			part.visible = visible and (part.name != &"SideShiftLever" or side_shift_installed)
+	if cab_display_viewport:
+		cab_display_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if visible else SubViewport.UPDATE_DISABLED
 
 
 func pose_controls(steering: float, throttle: float, brake: float, key_state: int,

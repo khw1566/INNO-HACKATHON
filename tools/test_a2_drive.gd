@@ -77,7 +77,7 @@ func accelerate_and_brake() -> void:
 			t10 = t
 	print("    0→10 km/h %.2f s, 최고 속도 %.2f km/h" % [t10, vmax])
 	c.check(t10 > 0.0 and t10 < 6.0, "0→10 km/h 6초 이내(목표 약 4초)")
-	c.check(absf(vmax - P.MAX_SPEED_FWD_KMH) <= P.MAX_SPEED_FWD_KMH * 0.2, "전진 최고 속도 12 km/h ±20%")
+	c.check(absf(vmax - P.MAX_SPEED_FWD_KMH) <= P.MAX_SPEED_FWD_KMH * 0.2, "전진 최고 속도 %.0f km/h ±20%%" % P.MAX_SPEED_FWD_KMH)
 	# 10 km/h에서 제동
 	while c.state().speed_kmh > 10.0:
 		c.input.throttle = 0.0
@@ -108,7 +108,8 @@ func reverse() -> void:
 		await c.ticks(1)
 		vmin = minf(vmin, c.state().speed_kmh)
 	print("    후진 최고 속도 %.2f km/h" % vmin)
-	c.check(absf(-vmin - P.MAX_SPEED_REV_KMH) <= P.MAX_SPEED_REV_KMH * 0.2, "후진 최고 속도 8 km/h ±20%")
+	c.check(absf(-vmin - P.MAX_SPEED_REV_KMH) <= P.MAX_SPEED_REV_KMH * 0.2,
+		"후진 최고 속도 %.1f km/h ±20%%" % P.MAX_SPEED_REV_KMH)
 	# 후진 중 전진 선택은 정지까지 보류
 	c.input.direction = 1
 	await c.ticks(10)

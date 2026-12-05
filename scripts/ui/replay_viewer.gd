@@ -7,12 +7,16 @@ const Lobby = preload("res://scripts/ui/lobby.gd")
 const Mock = preload("res://scripts/ui/mock_data.gd")
 const Timeline = preload("res://scripts/ui/review_timeline.gd")
 const Settings = preload("res://scripts/ui/lobby_settings.gd")
+const ReplayStage = preload("res://scripts/replay/replay_stage.gd")
 const HZ := Contracts.PHYSICS_HZ
+const ROLLOVER_LEAD_TICKS := 3 * HZ
+const ROLLOVER_TAIL_TICKS := 7 * HZ
 
-@onready var player: ReplayPlayer = $ReplayPlayer
-@onready var rig: Node3D = $CameraRig
-@onready var vehicle: Node3D = $Forklift
-@onready var trail: ReplayTrailRenderer = $Trail
+@onready var stage: ReplayStage = $Stage
+@onready var player: ReplayPlayer = stage.player
+@onready var rig: Node3D = stage.camera_rig
+@onready var vehicle: Node3D = stage.vehicle
+@onready var trail: ReplayTrailRenderer = stage.trail
 
 var title: Label
 var status: Label
@@ -24,6 +28,7 @@ var slider: HSlider
 var transport: HBoxContainer
 var timeline: Timeline
 var input_bars: Array[ProgressBar] = []
+var camera_choice: OptionButton
 var fixed_camera: OptionButton
 var markers: Array[Node3D] = []
 var violations: Array[Dictionary] = []
@@ -32,11 +37,13 @@ var camera_mode := 0
 var available := false
 var proximity: MeshInstance3D
 var overhead := Marker3D.new()
+var _rollover_tick := -1
+var _rollover_camera_yaw := 0.0
 
 
 func _ready() -> void:
 	Settings.load_and_apply(get_viewport(), self)
-	for marker in $World/FactoryMap.get_node("Markers/ReplayCams").get_children():
+	for marker in stage.replay_cameras.get_children():
 		markers.append(marker as Node3D)
 	add_child(overhead)
 	update_overhead()
@@ -56,7 +63,7 @@ func _ready() -> void:
 		status.text = player.error if not player.error.is_empty() else "리플레이를 열 수 없습니다."
 		transport.hide()
 		slider.editable = false
-		set_camera_mode(0)
+		set_camera_mode(2)
 		return
 
 	feedback = SceneFlow.last_feedback if SceneFlow.replay_return == "results" else {}
@@ -73,7 +80,7 @@ func _ready() -> void:
 	status.text = Lobby.difficulty_name(str(player.header.get("difficulty", "")))
 	slider.max_value = maxi(1, player.duration_ticks)
 	build_markers(report)
-	trail.build(player.data)
+	_setup_rollover_view()
 	player.seek(maxi(0, SceneFlow.replay_start_tick))
 	set_camera_mode(0)
 
@@ -99,7 +106,7 @@ func build_ui() -> void:
 	banner.add_child(status)
 	var angles := VBoxContainer.new()
 	header.add_child(angles)
-	var camera_choice := OptionButton.new()
+	camera_choice = OptionButton.new()
 	for label in ["따라가기", "위쪽", "고정 카메라", "자유 시점"]:
 		camera_choice.add_item(label)
 	camera_choice.tooltip_text = "자유 시점: WASD 이동, 마우스 오른쪽 버튼을 누른 채 시야 이동"
@@ -221,6 +228,8 @@ func build_markers(report: Dictionary) -> void:
 			"hazard_started", "hazard_resolved":
 				entries.append({"tick": event.get("tick", 0),
 					"color": Kit.GOLD if event.signal == "hazard_started" else Kit.OK})
+			"tip_over":
+				entries.append({"tick": event.get("tick", 0), "color": Kit.BAD})
 	entries.append_array(violations)
 	timeline.set_markers(entries, player.duration_ticks)
 
@@ -240,6 +249,7 @@ func update_view(tick: int) -> void:
 	update_violation_card(tick)
 	proximity.hide()
 	update_overhead()
+	_refresh_replay_camera(tick)
 	if trail.visible:
 		update_proximity(player.interpolated_snapshot(tick).get("npcs", []))
 
@@ -283,6 +293,7 @@ func skip(seconds: int) -> void:
 
 func set_camera_mode(mode: int) -> void:
 	camera_mode = mode
+	camera_choice.select(camera_mode)
 	fixed_camera.visible = camera_mode == 2 and not markers.is_empty()
 	match camera_mode:
 		0:
@@ -294,6 +305,26 @@ func set_camera_mode(mode: int) -> void:
 				rig.set_mode("fixed", markers[maxi(0, fixed_camera.selected)])
 		3:
 			rig.set_mode("free")
+	_refresh_replay_camera(player.current_tick)
+
+
+func _setup_rollover_view() -> void:
+	var tips := player.events_between(0, player.duration_ticks, "tip_over")
+	if tips.is_empty():
+		return
+	_rollover_tick = int(tips[0]["tick"])
+	var forward := player.state_at(maxi(0, _rollover_tick - HZ)).transform.basis.z
+	var side := float(tips[0].get("roll_side", player.input_at(_rollover_tick).steer))
+	_rollover_camera_yaw = atan2(forward.x, forward.z) + deg_to_rad(-65.0 if side < 0.0 else 65.0)
+
+
+func _refresh_replay_camera(tick: int) -> void:
+	if camera_mode == 0:
+		var show_rollover := _rollover_tick >= 0 and tick >= _rollover_tick - ROLLOVER_LEAD_TICKS \
+			and tick <= _rollover_tick + ROLLOVER_TAIL_TICKS
+		rig.set_follow_reference(_rollover_camera_yaw if show_rollover else NAN)
+	elif camera_mode == 1:
+		rig.refresh_target()
 
 
 func update_overhead() -> void:

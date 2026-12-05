@@ -7,7 +7,8 @@ const REPLAY_SCHEMA := "inno-forklift-replay-v1"
 const REPORT_SCHEMA := "inno-forklift-report-v1"
 const PHYSICS_HZ := 60
 const SNAPSHOT_HZ := 10
-const MAP_ID := "factory_v1"
+const LEGACY_MAP_ID := "factory_v1"
+const MAP_ID := "factory_v2"
 
 # 물리 레이어 비트(전체 계획서 2.1). 레이어 번호 n → 1 << (n - 1).
 const LAYER_WORLD := 1 << 0
@@ -46,6 +47,9 @@ const KEY_START := 2
 const DIR_REVERSE := -1
 const DIR_NEUTRAL := 0
 const DIR_FORWARD := 1
+const MIN_GEAR := 1
+const MAX_GEAR := 3
+const START_GEAR := 2
 
 # 체크섬 양자화 단위(A5 checksum.gd와 공유).
 const QUANT_POS := 0.001  # m
@@ -58,7 +62,7 @@ const QUANT_ANGLE_DEG := 0.1  # 각도(도)
 class InputState:
 	extends RefCounted
 	const FIELDS := ["steer", "throttle", "service_brake", "key_state", "direction", "parking_brake",
-		"lift", "tilt", "side_shift", "horn", "headlamps", "beacon", "seat_belt", "phone_dismiss", "look"]
+		"lift", "tilt", "side_shift", "horn", "headlamps", "beacon", "seat_belt", "phone_dismiss", "look", "gear"]
 
 	var steer: float = 0.0  # -1..1, +1 = 운전자 왼쪽 선회
 	var throttle: float = 0.0  # 0..1
@@ -75,6 +79,7 @@ class InputState:
 	var seat_belt: bool = false
 	var phone_dismiss: bool = false
 	var look: Vector2 = Vector2.ZERO
+	var gear: int = MAX_GEAR  # 기어 데이터가 없는 기존 입력·리플레이는 일반 주행단
 
 	func to_dict() -> Dictionary:
 		var d := {}
@@ -98,6 +103,8 @@ class InputState:
 				look = Vector2(float(v[0]), float(v[1])) if v is Array else v
 			elif f in ["key_state", "direction"]:
 				set(f, int(d[f]))
+			elif f == "gear":
+				gear = clampi(int(d[f]), MIN_GEAR, MAX_GEAR)
 			elif f in ["steer", "throttle", "service_brake", "lift", "tilt", "side_shift"]:
 				set(f, float(d[f]))
 			else:
@@ -154,11 +161,12 @@ class VehicleState:
 	var horn: bool = false
 	var brake_light: bool = false
 	var looking_back: bool = false
+	var gear: int = MAX_GEAR
 
 	const SCALAR_FIELDS := ["tick", "speed_kmh", "steer_angle", "wheel_travel", "lift", "tilt", "side_shift",
 		"fork_tip_height", "load_attached", "load_id", "load_mass", "tip_risk", "lateral_accel",
 		"engine_running", "engine_rpm", "key_state", "direction", "parking_brake", "seated", "seat_belt",
-		"interlock_reason", "headlamps", "beacon", "horn", "brake_light", "looking_back"]
+		"interlock_reason", "headlamps", "beacon", "horn", "brake_light", "looking_back", "gear"]
 
 	## 벡터는 배열, transform은 pos + rot(쿼터니언 x,y,z,w).
 	func to_dict() -> Dictionary:

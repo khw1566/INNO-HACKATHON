@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/materials/pallet_surface.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" path="res://assets/materials/pallet_wood.png" id="2_wood"]
+[ext_resource type="Texture2D" path="res://assets/materials/cardboard_fiber.png" id="3_paper"]
+[ext_resource type="Texture2D" path="res://assets/materials/enamel_wear.png" id="4_wear"]
+[ext_resource type="Texture2D" path="res://assets/materials/sack_canvas.png" id="5_canvas"]
+
+[resource]
+shader = ExtResource("1_shader")
+shader_parameter/wood_map = ExtResource("2_wood")
+shader_parameter/paper_map = ExtResource("3_paper")
+shader_parameter/wear_map = ExtResource("4_wear")
+shader_parameter/canvas_map = ExtResource("5_canvas")

@@ -169,13 +169,18 @@ class Speedometer extends Control:
 
 ## F/N/R 셀렉터 램프. direction: 1=F, 0=N, -1=R.
 class DirLamps extends Control:
+	const LETTERS := ["F", "N", "R"]
+	const CAPTIONS := ["전진", "중립", "후진"]
+	const COLORS := [UiKit.OK, UiKit.LCD_INK, UiKit.BAD]
+
 	var direction := 0
-	var font: Font
+	var font := UiKit.ui_font(true)
+	var show_captions := true
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(34, 96)
-		font = UiKit.ui_font(true)
+		custom_minimum_size = Vector2(204, 48)
+		resized.connect(queue_redraw)
 
 	func set_direction(d: int) -> void:
 		if d != direction:
@@ -183,17 +188,21 @@ class DirLamps extends Control:
 			queue_redraw()
 
 	func _draw() -> void:
-		var labels := ["F", "N", "R"]
-		var dirs := [1, 0, -1]
+		var cell_width := size.x / 3.0
 		for i in 3:
-			var c := Vector2(size.x * 0.5, 16.0 + i * 32.0)
-			var on: bool = dirs[i] == direction
-			var col: Color = (UiKit.OK if dirs[i] == 1 else (UiKit.GOLD if dirs[i] == 0 else UiKit.BAD)) if on else Color("#4a524d")
-			draw_circle(c, 13.0, Color("#0e1112"), true, -1.0, true)
-			draw_circle(c, 11.0, Color(col, 0.28) if on else Color("#262d2f"), true, -1.0, true)
+			var cell := Rect2(i * cell_width + 2.0, 2.0, cell_width - 4.0, size.y - 4.0)
+			var on := 1 - i == direction
+			var tint: Color = COLORS[i] if on else UiKit.SUB
+			draw_rect(cell, UiKit.LCD.lerp(tint, 0.19) if on else UiKit.LCD)
+			draw_rect(cell, tint if on else UiKit.LCD_BEZEL, false, 2.0 if on else 1.0)
 			if on:
-				draw_arc(c, 11.0, 0, TAU, 28, col, 2.0, true)
-			draw_string(font, c + Vector2(-5, 6), labels[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col if on else Color("#7b867d"))
+				draw_circle(cell.position + Vector2(8, 8), 2.5, tint, true, -1.0, true)
+			var baseline := 25.0 if show_captions else cell.get_center().y + 10.0
+			draw_string(font, Vector2(cell.position.x, baseline), LETTERS[i],
+				HORIZONTAL_ALIGNMENT_CENTER, cell.size.x, 24 if show_captions else 34, tint)
+			if show_captions:
+				draw_string(font, Vector2(cell.position.x, 40), CAPTIONS[i],
+					HORIZONTAL_ALIGNMENT_CENTER, cell.size.x, 11, tint)
 
 
 ## 쉬움 난이도 위험 비네트: 화면 테두리 붉은 띠 + 위험 방향 화살표. bearing은 차량 기준 각도(0 = 정면, + = 오른쪽).
@@ -247,3 +256,31 @@ class HazardVignette extends Control:
 			var tri := PackedVector2Array([at + dir * 26.0, at + dir * 8.0 + side * 11.0, at + dir * 8.0 - side * 11.0])
 			draw_colored_polygon(tri, Color(UiKit.BAD, minf(1.0, a + 0.35)))
 			draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0, 0.6), 2.0, true)
+const INTERLOCK_TEXT := {
+	"not_seated": "운전석에 앉으세요",
+	"no_engine": "시동을 거세요 (K)",
+	"seat_belt": "안전벨트를 매세요",
+	"neutral": "전진 또는 후진을 선택하세요",
+	"parking_brake": "주차 브레이크를 푸세요",
+	"direction_change_moving": "정지한 뒤 방향을 바꾸세요",
+	"tipped_over": "전도로 주행이 차단됐습니다",
+}
+
+
+static func drive_status(st: Contracts.VehicleState) -> String:
+	var reason := st.interlock_reason
+	if not reason.is_empty() and reason != "no_engine":
+		return INTERLOCK_TEXT.get(reason, reason)
+	if not st.engine_running:
+		if st.direction != Contracts.DIR_NEUTRAL:
+			return "시동 전 중립으로 바꾸세요"
+		if not st.parking_brake:
+			return "시동 전 주차 브레이크를 거세요"
+		return INTERLOCK_TEXT["no_engine"]
+	return "주행 중" if absf(st.speed_kmh) > 0.5 else "출발 가능"
+
+
+static func drive_color(st: Contracts.VehicleState) -> Color:
+	if st.interlock_reason == "tipped_over":
+		return UiKit.BAD
+	return UiKit.OK if st.engine_running and st.interlock_reason.is_empty() else UiKit.LCD_INK

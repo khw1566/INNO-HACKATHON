@@ -1,6 +1,6 @@
 extends "res://tools/test_a1_vehicle_route.gd"
 ## 로비에서 데모를 시작해 실차로 화물 1개를 적재하고 결과·저장·리플레이를 확인한다.
-## -- --drums로 800 kg 드럼 화물 적재도 같은 흐름으로 검사한다.
+## -- --drums로 800 kg 드럼 화물 적재, -- --tip으로 전도와 결과 화면을 검사한다.
 
 const Progress := preload("res://scripts/mission/shift_progress.gd")
 const TEST_DIR := "user://a6_test/shifts"
@@ -10,7 +10,8 @@ func _run() -> void:
 	var test_drums := "--drums" in OS.get_cmdline_user_args()
 	var cargo_id := "c01" if test_drums else "c03"
 	var cargo_type := "drums" if test_drums else "boxes"
-	var test_dir := TEST_DIR.path_join(cargo_type)
+	var test_rollover := "--tip" in OS.get_cmdline_user_args()
+	var test_dir := TEST_DIR.path_join("rollover" if test_rollover else cargo_type)
 	var progress_path := test_dir.path_join("progress.save")
 	var flow := root.get_node("SceneFlow")
 	var config := root.get_node("GameConfig")
@@ -31,6 +32,11 @@ func _run() -> void:
 	_check(shift.running and recorder.recording and not get_nodes_in_group(Contracts.GROUP_NPC).is_empty(),
 		"기본 시프트 경로에 NPC와 녹화가 연결됨")
 	_check(shift.get_hud_data()["progress"] == [0, 2], "데모 운반 주문 2개")
+	if test_rollover:
+		await _check_rollover(main, shift, recorder, flow)
+		print("[test_a6_shift --tip] ", "PASS" if _failures.is_empty() else "FAIL")
+		quit(0 if _failures.is_empty() else 1)
+		return
 	# A1의 검증된 적재 접근 자세로 시프트에 배정된 화물을 옮긴다.
 	var pallet: RigidBody3D
 	for candidate: RigidBody3D in get_nodes_in_group(Contracts.GROUP_CARGO):
@@ -132,3 +138,93 @@ func _run() -> void:
 			and current_scene.player.current_tick == target_tick, "실제 녹화에서 위반 5초 전으로 이동")
 	print("[test_a6_shift] ", "PASS" if _failures.is_empty() else "FAIL")
 	quit(0 if _failures.is_empty() else 1)
+
+
+func _check_rollover(main: Node, shift: Node, recorder: ReplayRecorder, flow: Node) -> void:
+	var rig := main.get_node("CameraRig")
+	_check(rig.mode == "first_person", "전도 전 기본 운전석 시점")
+	_vehicle.reset_to(Transform3D(Basis.IDENTITY, Vector3(24.0, 0.0, 22.0)))
+	await _steps(50)
+	_vehicle.hydraulics.reset(1.0)
+	_vehicle.set_input_override(_input)
+	await _steps(2)
+	var pallet := PALLET.build("drums", "rollover_drums")
+	main.add_child(pallet)
+	pallet.global_position = _vehicle.to_global(Vector3(0.0, 1.55, 1.1))
+	_vehicle.load_model._attach(pallet)
+	await _steps(10)
+	var entry_heading := _vehicle.global_basis.z
+	_vehicle.linear_velocity = entry_heading * (17.8 / 3.6)
+	for i in 48:
+		_input.steer = move_toward(_input.steer, 1.0, 1.4 / Contracts.PHYSICS_HZ)
+		await physics_frame
+		if _vehicle.tipped:
+			break
+	_check(_vehicle.tipped and rig.mode == "follow", "고속 급회전 전도 시 외부 카메라 전환")
+	_check(entry_heading.angle_to(_vehicle.global_basis.z) > deg_to_rad(5.0), "전도 직전에 실제 선회 발생")
+	shift.request_end()
+	var live_poses := {}
+	for i in 60:
+		if not is_instance_valid(_vehicle):
+			break
+		var state: Contracts.VehicleState = _vehicle.get_state()
+		live_poses[state.tick - recorder.start_tick] = state.transform
+		await physics_frame
+	_check(current_scene == main and shift.running and recorder.recording and not _vehicle.tip_lock,
+		"전도 직후에도 시프트와 녹화가 유지됨")
+	if current_scene != main:
+		return
+	for tick in 480:
+		if current_scene != main and current_scene != null:
+			break
+		await physics_frame
+	_check(current_scene != null and current_scene.scene_file_path == flow.RESULTS,
+		"전도 확인 시간이 끝난 뒤 결과 화면으로 전환")
+	var replay := ReplayIO.new().read(flow.last_replay_path)
+	if replay.is_empty():
+		_check(false, "전도 리플레이 저장")
+		return
+	var events: Array = replay["events"]
+	var tip_index := events.find_custom(func(event: Dictionary) -> bool: return event["signal"] == "tip_over")
+	var end: Dictionary = events.back()
+	_check(tip_index >= 0 and end["signal"] == "shift_ended" and end.get("reason") == "tip_over"
+		and int(end["tick"]) - int(events[tip_index]["tick"]) >= 2 * Contracts.PHYSICS_HZ,
+		"리플레이에 전도 발생부터 종료까지 2초 이상 기록")
+	var last: Dictionary = replay["snapshots"].back()
+	var q: Array = last["forklift"]["rot"]
+	var up := Quaternion(q[0], q[1], q[2], q[3]).normalized() * Vector3.UP
+	_check(absf(up.dot(Vector3.UP)) < 0.20, "리플레이 마지막 스냅샷에 옆으로 쓰러진 자세 저장 (%s)" % up)
+	if tip_index >= 0:
+		await _check_rollover_playback(flow, replay, int(events[tip_index]["tick"]), live_poses)
+
+
+func _check_rollover_playback(flow: Node, replay: Dictionary, tip_tick: int, live_poses: Dictionary) -> void:
+	flow.open_replay("", maxi(0, tip_tick - 30))
+	await scene_changed
+	var viewer := current_scene
+	_check(viewer.scene_file_path == flow.REPLAY and viewer.available, "결과 화면에서 전도 리플레이 열기")
+	var camera: Camera3D = viewer.rig.camera
+	var reference := camera.global_basis.z
+	var matching := 0
+	var exact_onset := false
+	for frame: Dictionary in replay["snapshots"]:
+		var tick := int(frame["tick"])
+		exact_onset = exact_onset or tick == tip_tick
+		if not live_poses.has(tick):
+			continue
+		viewer.player.seek(tick)
+		await physics_frame
+		var actual: Transform3D = viewer.vehicle.global_transform
+		var expected: Transform3D = live_poses[tick]
+		if actual.origin.distance_to(expected.origin) <= 0.001 and actual.basis.z.angle_to(expected.basis.z) < 0.001 \
+				and actual.basis.y.angle_to(expected.basis.y) < 0.001:
+			matching += 1
+	_check(exact_onset and matching >= 28, "전도 시작 틱과 30 Hz 전도 자세가 실제 주행과 일치 (%d개)" % matching)
+	_check(camera.global_basis.z.angle_to(reference) < 0.001, "전도 후에도 카메라가 선회 전 방향 유지")
+	viewer.player.seek(tip_tick - 1)
+	_check(viewer.player.input_at(tip_tick - 1).steer > 0.5 and viewer.vehicle.get_state().steer_angle > 0.25,
+		"전도 직전 조향 입력과 바퀴 각도를 재현")
+	var recorded_cargo := viewer.get_node("Stage/RecordedCargo")
+	_check(get_nodes_in_group(Contracts.GROUP_CARGO).any(func(cargo: Node) -> bool:
+		return cargo.get_meta("cargo_id", "") == "rollover_drums" and cargo.get_meta("cargo_type", "") == "drums" \
+			and cargo.visible and cargo.get_parent() == recorded_cargo), "녹화 당시 적재 화물 표시")

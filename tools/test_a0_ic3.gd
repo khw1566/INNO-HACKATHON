@@ -102,8 +102,21 @@ func check_night_difficulties(flow: Node) -> void:
 			"%s 난이도 HUD·카메라·녹화 헤더 반영" % difficulty)
 		check(is_equal_approx(night.night_factor, 1.0) and is_equal_approx(float(recorder.snapshots[0]["night_factor"]), 1.0),
 			"%s 야간 시작부터 녹화에 반영" % difficulty)
+		var sun := current_scene.get_node("Sun") as DirectionalLight3D
+		var environment := (current_scene.get_node("WorldEnvironment") as WorldEnvironment).environment
+		var sky := environment.sky.sky_material as ShaderMaterial
+		check(is_equal_approx(sun.light_energy, night.NIGHT_SUN_ENERGY)
+			and is_equal_approx(environment.ambient_light_energy, night.NIGHT_AMBIENT_ENERGY)
+			and sky != null and is_equal_approx(float(sky.get_shader_parameter("night_blend")), 1.0),
+			"%s 실제 씬에 야간 조명 적용" % difficulty)
 		flow.to_lobby()
 		await scene_changed
+	await start_from_lobby("day_shift_01", "normal")
+	var day_env := (current_scene.get_node("WorldEnvironment") as WorldEnvironment).environment
+	var day_sky := day_env.sky.sky_material as ShaderMaterial
+	check(is_zero_approx(night.night_factor) and is_equal_approx(day_env.ambient_light_energy, 0.63)
+		and day_sky != null and is_zero_approx(float(day_sky.get_shader_parameter("night_blend"))),
+		"야간 시프트 뒤 주간 조명 복원")
 
 
 func start_from_lobby(scenario_id: String, difficulty: String) -> void:

@@ -1,4 +1,4 @@
-[gd_scene load_steps=34 format=3]
+[gd_scene load_steps=37 format=3]
 [ext_resource type="Script" path="forklift_rig.gd" id="rig"]
 [ext_resource type="PackedScene" path="modules/M01_SteeringWheel.tscn" id="m1"]
 [ext_resource type="PackedScene" path="modules/M02_SteeringColumn.tscn" id="m2"]
@@ -32,6 +32,19 @@
 [ext_resource type="PackedScene" path="modules/M30_TailLamp.tscn" id="m30"]
 [ext_resource type="PackedScene" path="modules/M31_Beacon.tscn" id="m31"]
 [ext_resource type="PackedScene" path="modules/M32_ExhaustStack.tscn" id="m32"]
+
+[sub_resource type="StandardMaterial3D" id="SheaveBracketSteel"]
+albedo_color = Color(0.19, 0.21, 0.22, 1)
+metallic = 0.65
+roughness = 0.52
+
+[sub_resource type="BoxMesh" id="SheaveCrossmember"]
+material = SubResource("SheaveBracketSteel")
+size = Vector3(0.49, 0.056, 0.044)
+
+[sub_resource type="BoxMesh" id="SheaveBearing"]
+material = SubResource("SheaveBracketSteel")
+size = Vector3(0.022, 0.056, 0.104)
 
 [node name="Forklift" type="Node3D"]
 script = ExtResource("rig")
@@ -160,6 +173,18 @@ rotation = Vector3(-1.570796327, 0.000000000, 0)
 
 [node name="Chain" parent="OuterMast/InnerMast" instance=ExtResource("m27")]
 position = Vector3(0, 1.597, 0.136)
+
+[node name="SheaveSupport" type="MeshInstance3D" parent="OuterMast/InnerMast"]
+position = Vector3(0, 1.597, 0.073)
+mesh = SubResource("SheaveCrossmember")
+
+[node name="BearingL" type="MeshInstance3D" parent="OuterMast/InnerMast/SheaveSupport"]
+position = Vector3(0.051, 0, 0.03)
+mesh = SubResource("SheaveBearing")
+
+[node name="BearingR" type="MeshInstance3D" parent="OuterMast/InnerMast/SheaveSupport"]
+position = Vector3(-0.051, 0, 0.03)
+mesh = SubResource("SheaveBearing")
 
 [node name="Carriage" parent="OuterMast/InnerMast" instance=ExtResource("m23")]
 position = Vector3(0, 0.041, 0.152)

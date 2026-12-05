@@ -14,30 +14,7 @@
 [ext_resource type="Script" path="res://scripts/perf/perf_governor.gd" id="a5_quality"]
 [ext_resource type="Script" path="res://scripts/perf/perf_overlay.gd" id="a5_overlay"]
 [ext_resource type="Script" path="res://scripts/core/gameplay_sounds.gd" id="gameplay_sounds"]
-
-[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ya4ey"]
-sky_top_color = Color(0.44705883, 0.63529414, 0.80784315, 1)
-sky_horizon_color = Color(0.827451, 0.88235295, 0.8745098, 1)
-ground_bottom_color = Color(0.6039216, 0.6313726, 0.5764706, 1)
-ground_horizon_color = Color(0.74509805, 0.79607844, 0.7647059, 1)
-sun_angle_max = 7.0
-sun_curve = 5.5
-
-[sub_resource type="Sky" id="Sky_eb6dy"]
-sky_material = SubResource("ProceduralSkyMaterial_ya4ey")
-
-[sub_resource type="Environment" id="Environment_trceg"]
-background_mode = 2
-sky = SubResource("Sky_eb6dy")
-ambient_light_source = 3
-ambient_light_color = Color(0.8980392, 0.9098039, 0.8235294, 1)
-ambient_light_sky_contribution = 0.6
-ambient_light_energy = 0.63
-tonemap_mode = 2
-fog_enabled = true
-fog_light_color = Color(0.77254903, 0.8352941, 0.80784315, 1)
-fog_density = 0.002
-fog_sky_affect = 0.28
+[ext_resource type="Environment" path="res://assets/map/yard_environment.tres" id="yard_weather"]
 
 [node name="Main" type="Node3D" unique_id=24504454]
 script = ExtResource("1_tbgi4")
@@ -90,13 +67,13 @@ bus = &"Effects"
 bus = &"Effects"
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=1336680072]
-transform = Transform3D(0.81915206, 0.45198438, -0.35312894, 0, 0.6156615, 0.7880107, 0.57357645, -0.6455006, 0.5043204, 0, 0, 0)
-light_color = Color(1, 0.94509804, 0.8627451, 1)
+rotation_degrees = Vector3(-18, -28, 0)
+light_color = Color(1, 0.88, 0.73, 1)
 light_energy = 1.15
 shadow_enabled = true
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=447333709]
-environment = SubResource("Environment_trceg")
+environment = ExtResource("yard_weather")
 
 [node name="PerfGovernor" type="Node" parent="."]
 script = ExtResource("a5_quality")

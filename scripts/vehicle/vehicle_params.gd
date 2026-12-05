@@ -43,8 +43,10 @@ const BRAKE_FORCE_MAX := 4000.0  # N, 4륜 합계(엔진 브레이크 1.5 kN 별
 const ENGINE_BRAKE_FORCE := 1500.0  # N, 액셀 오프
 const ROLLING_RESIST := 0.012  # 수직력 비율
 const PARKING_GRIP := 30000.0  # N per m/s, 주차 브레이크 정지 마찰
-const MAX_SPEED_FWD_KMH := 12.0
-const MAX_SPEED_REV_KMH := 8.0
+const MAX_SPEED_FWD_KMH := 19.0
+const MAX_SPEED_REV_KMH := 4.5
+const FORWARD_GEAR_SPEEDS := [3.0, 6.0, MAX_SPEED_FWD_KMH]
+const REVERSE_GEAR_SPEEDS := [2.0, 3.2, MAX_SPEED_REV_KMH]
 const STOP_SPEED := 0.25  # m/s 이하에서 제동은 속도 비례(떨림 방지)
 
 # --- 조향·횡력(A2-14) ---
@@ -68,11 +70,11 @@ const MAX_TILT_DEG := 8.0
 
 # --- 적재(A2-22~24) ---
 const POCKET_CENTER_X := 0.30
-const POCKET_HALF_W := 0.15
+const POCKET_HALF_W := 0.175
 const POCKET_TOP_DEFAULT := 0.128  # 팔레트 바닥에서 포켓 상단(갑판 하면)
 const PALLET_HALF_DEPTH := 0.55
-const MIN_INSERT := 0.45  # m, 포크가 팔레트 안으로 들어간 최소 깊이
-const ATTACH_TOL := 0.01  # 포크 상면 ≥ 포켓 상단 − 이 값
+const MIN_INSERT := 0.36  # m, 양쪽 포크가 팔레트 안으로 들어간 최소 깊이
+const ATTACH_TOL := 0.025  # 포크 상면 ≥ 포켓 상단 − 이 값
 const DETACH_GAP := 0.03  # 팔레트 하면 아래 지지면 거리
 const SLOT_SNAP := 0.4  # m, pallet_slot 판정 거리
 const FALL_TILT := -0.6  # 전경(음수) 임계
@@ -84,10 +86,18 @@ const FALL_IMPACT := 9000.0  # N·s 근사 충격량
 const TIP_ACCEL_TAU := 0.15  # s, 가속도 저역통과
 ## 들린 하중이 마스트를 흔들어 횡가속을 키우는 효과(게임 근사): 1 + k × 포크높이 × 하중/1000.
 const MAST_SWAY_K := 1.2
+const TIP_MAST_COM_RISE := 0.12  # m, 최대 높이에서 상승하는 무부하 무게중심
 const TIP_HOLD := 0.25  # s
 const TIP_WARN := 0.7
-const TIP_LOCK_DELAY := 3.0
+const TIP_HIGH_FORK_M := 1.20
+const TIP_HIGH_SPEED_KMH := 15.0
+const TIP_SHARP_STEER := 0.65  # 속도별 조향 보정 전 입력 비율
 const TIP_ROLL_IMPULSE := 5200.0  # N·m·s
+const TIP_ROLL_TORQUE := 16000.0  # N·m
+const TIP_WHEEL_RELEASE_DEG := 45.0
+const TIP_ROLL_RELEASE_DEG := 65.0
+const TIP_SETTLE_TIMEOUT := 5.0  # s
+const TIP_VIEW_SECONDS := 2.0
 
 # --- 센서·이벤트(A2-33~34) ---
 const PROXIMITY_RADIUS := 3.0

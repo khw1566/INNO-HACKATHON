@@ -52,6 +52,7 @@ static func margin_for(com: Vector3, g: Vector3) -> Dictionary:
 
 func reset() -> void:
 	tip_risk = 0.0
+	critical_edge = -1
 	accel_local = Vector3.ZERO
 	_has_prev = false
 
@@ -70,8 +71,9 @@ func update(body: RigidBody3D, dt: float, load_mass: float, load_com: Vector3, f
 	accel_local = accel_local.lerp(a_local, k)
 	var g_local := basis_inv * Vector3(0, -P.GRAVITY, 0)
 	var com := P.CENTER_OF_MASS
+	com.y += P.TIP_MAST_COM_RISE * clampf(fork_height / (2.0 * P.LIFT_STAGE_TRAVEL), 0.0, 1.0)
 	if load_mass > 0.0:
-		com = (P.CENTER_OF_MASS * P.MASS + load_com * load_mass) / (P.MASS + load_mass)
+		com = (com * P.MASS + load_com * load_mass) / (P.MASS + load_mass)
 	combined_com = com
 	var sway := 1.0 + P.MAST_SWAY_K * maxf(fork_height, 0.0) * load_mass / 1000.0
 	var a_eff := Vector3(accel_local.x * sway, accel_local.y, accel_local.z)

@@ -17,7 +17,7 @@ var contacts := {}  # name -> {grounded, point, normal, load, compression}
 var grounded_count := 0
 var front_speed := 0.0  # 전륜 평균 종방향 속도(m/s)
 var ground_normal := Vector3.UP
-var _h0 := {}  # 바퀴별 무부하 기준 허브 높이 목표
+var _h0 := {}  # 바퀴별 현재 적재 상태의 스프링 기준 높이
 
 
 func _ready() -> void:

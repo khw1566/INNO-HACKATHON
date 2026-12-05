@@ -103,6 +103,8 @@ static func texture(kind: String) -> ImageTexture:
 			art = ('<path d="M24 8h24v35H24z" fill="#3a4042" stroke="#14181a" stroke-width="1.6" rx="3"/>' +
 				'<path d="M36 13v25" stroke="#7b867d" stroke-width="2.4"/><circle cx="36" cy="16" r="4.4" fill="#6fd08c" stroke="#123826" stroke-width="1.2"/>' +
 				'<text x="12" y="19" font-family="Arial" font-weight="bold" font-size="9" fill="#fcf3db">F</text><text x="12" y="29" font-family="Arial" font-weight="bold" font-size="9" fill="#fcf3db">N</text><text x="12" y="39" font-family="Arial" font-weight="bold" font-size="9" fill="#fcf3db">R</text>')
+		"gear":
+			art = '<path d="M20 14v23m16-23v23m16-23v23M20 25h32" fill="none" stroke="#8e9a91" stroke-width="3" stroke-linecap="round"/><circle cx="20" cy="14" r="4" fill="#e2a83b"/><circle cx="36" cy="14" r="4" fill="#e2a83b"/><circle cx="52" cy="14" r="4" fill="#e2a83b"/>'
 		"parking":
 			art = '<circle cx="36" cy="25" r="17" fill="#3a4042" stroke="#e8553f" stroke-width="3"/><path d="M31 35V15h7a6 6 0 0 1 0 12h-7" fill="none" stroke="#fcf3db" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' + line("M12 12q-6 13 0 26M60 12q6 13 0 26")
 		"lights":

@@ -15,14 +15,15 @@ const AUTO_LEVEL_GAIN := 5.0
 @export var debug_print := false
 
 var controls := "standard"  # simple | standard | realistic
-var steer_rate := 2.5
-var steer_return_rate := 3.0
+var steer_rate := 1.4
+var steer_return_rate := 2.0
 var pedal_rate := 3.0
 var auto_level_tilt := false
 
 # 래치 상태
 var key_state := Contracts.KEY_OFF
 var direction := Contracts.DIR_NEUTRAL
+var gear := Contracts.START_GEAR
 var parking_brake := true
 var headlamps := false
 var beacon := false
@@ -50,7 +51,7 @@ func _ready() -> void:
 ## GameConfig 난이도 값을 다시 읽는다.
 func apply_difficulty() -> void:
 	controls = str(GameConfig.get_param("controls", "standard"))
-	steer_rate = float(GameConfig.get_param("steer_rate", 2.5))
+	steer_rate = float(GameConfig.get_param("steer_rate", 1.4))
 	steer_return_rate = float(GameConfig.get_param("steer_return_rate", steer_rate + 0.5))
 	pedal_rate = float(GameConfig.get_param("pedal_rate", 3.0))
 	auto_level_tilt = bool(GameConfig.get_param("auto_level_tilt", controls == "simple"))
@@ -61,6 +62,7 @@ func apply_difficulty() -> void:
 func reset() -> void:
 	key_state = Contracts.KEY_OFF
 	direction = Contracts.DIR_NEUTRAL
+	gear = Contracts.START_GEAR
 	parking_brake = true
 	headlamps = false
 	beacon = false
@@ -122,6 +124,9 @@ func sample(dt: float) -> Contracts.InputState:
 		direction = Contracts.DIR_NEUTRAL
 	if Input.is_action_just_pressed("dir_reverse"):
 		direction = Contracts.DIR_REVERSE
+	for selected_gear in range(Contracts.MIN_GEAR, Contracts.MAX_GEAR + 1):
+		if Input.is_action_just_pressed("gear_%d" % selected_gear):
+			gear = selected_gear
 	if Input.is_action_just_pressed("parking_brake"):
 		parking_brake = not parking_brake
 	if Input.is_action_just_pressed("headlamps"):
@@ -161,6 +166,7 @@ func sample(dt: float) -> Contracts.InputState:
 	s.service_brake = _brake
 	s.key_state = key_state
 	s.direction = direction
+	s.gear = gear
 	s.parking_brake = parking_brake
 	s.lift = clampf(Input.get_action_strength("lift_up") - Input.get_action_strength("lift_down") + cockpit_levers["lift"], -1, 1)
 	s.tilt = clampf(Input.get_action_strength("tilt_back") - Input.get_action_strength("tilt_forward") + cockpit_levers["tilt"], -1, 1)

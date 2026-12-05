@@ -13,6 +13,7 @@ var running := false
 var progress_path := Progress.PATH
 var _map: Node
 var _recorder: ReplayRecorder
+var _vehicle: ForkliftController
 var _rules: RefCounted
 var _scenario := ""
 var _duration := 0.0
@@ -38,9 +39,10 @@ func setup(main: Node) -> void:
 		return
 	_map = main.get_node("World/FactoryMap")
 	_recorder = main.get_node("Directors/Recorder") as ReplayRecorder
+	_vehicle = main.get_node("Forklift") as ForkliftController
+	_vehicle.tip_locked.connect(_on_tip_locked)
 	_recorder.snapshot_taken.connect(_on_snapshot)
 	EventBus.load_event.connect(_on_load)
-	EventBus.tip_over.connect(_on_tip)
 	process_physics_priority = _recorder.process_physics_priority + 1
 	begin.call_deferred()
 
@@ -178,18 +180,25 @@ func get_hud_data() -> Dictionary:
 		"progress": [_done, _total], "time_left_s": maxf(0.0, _duration - elapsed), "target_pos": _target}
 
 
-func _on_tip(_event: Dictionary) -> void:
+func _on_tip_locked() -> void:
 	request_end("tip_over")
 
 
 func request_end(reason := "manual") -> void:
 	if not running or _finishing:
 		return
+	if _vehicle.tipped and not _vehicle.tip_lock:
+		return
 	_finishing = true
 	_finish.call_deferred(reason)
 
 
 func _finish(reason: String) -> void:
+	if _vehicle.tipped:
+		if not _vehicle.tip_lock:
+			_finishing = false
+			return
+		reason = "tip_over"
 	running = false
 	set_physics_process(false)
 	EventBus.emit_event(&"shift_ended", {"scenario_id": _scenario, "difficulty": GameConfig.difficulty,

@@ -60,8 +60,11 @@ class SegDisplay extends Control:
 		if ch == ":" or ch == ".":
 			var d := cell.x * 0.32
 			var cx := x + cell_width(ch) * 0.5
-			draw_rect(Rect2(cx - d * 0.5, cell.y * 0.30 - d * 0.5, d, d), color)
-			draw_rect(Rect2(cx - d * 0.5, cell.y * 0.72 - d * 0.5, d, d), color)
+			if ch == ":":
+				draw_rect(Rect2(cx - d * 0.5, cell.y * 0.30 - d * 0.5, d, d), color)
+				draw_rect(Rect2(cx - d * 0.5, cell.y * 0.72 - d * 0.5, d, d), color)
+			else:
+				draw_rect(Rect2(cx - d * 0.5, cell.y - d, d, d), color)
 			return
 		var lit: String = "abcdefg" if ghost else SEGMENTS.get(ch, "")
 		var w := cell.x

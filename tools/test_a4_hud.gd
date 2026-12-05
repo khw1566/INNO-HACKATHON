@@ -64,7 +64,7 @@ func run() -> void:
 	hud.refresh_visibility()
 	check(hud.is_element_visible("key_bar"), "normal: key bar returns on input")
 	gc.set_difficulty("easy")
-	check(hud.key_cards.size() == 5, "easy: simple control bar has 5 items (got %d)" % hud.key_cards.size())
+	check(hud.key_cards.size() == 6, "easy: simple control bar has 6 items (got %d)" % hud.key_cards.size())
 	gc.set_difficulty("normal")
 	check(hud.key_cards.size() > 5, "normal: standard control bar has more items")
 

@@ -1,0 +1,9 @@
+[b]굴착기 효과음 출처[/b]
+
+엔진음 — [url=https://commons.wikimedia.org/wiki/File:WWS_Rustondieselengine.ogg]WWS Rustondieselengine[/url], Work With Sounds / Torsten Nilsson · [url=https://creativecommons.org/licenses/by/4.0/]CC BY 4.0[/url]. 구간 편집, 모노 변환, 필터 및 반복 재생용 크로스페이드.
+
+굴착음 — [url=https://opengameart.org/content/shovel-sound]Shovel Sound[/url], themightyglider. 원본은 RavenWolfProds의 [url=https://freesound.org/people/RavenWolfProds/sounds/503672/]Shovel in dirt[/url] · [url=https://creativecommons.org/publicdomain/zero/1.0/]CC0 1.0[/url]. 모노 변환 및 레벨 조정.
+
+토사 낙하음 — [url=https://commons.wikimedia.org/wiki/File:Assorted_gravel_rock_and_stones.ogg]Assorted Gravel Rock and Stones[/url], stephan · 퍼블릭 도메인. 구간 편집, 모노 변환 및 페이드.
+
+현장 배경음, 충돌음, 급회전음, 고장 경고음은 사용자가 제공한 파일을 사용했습니다.

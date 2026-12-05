@@ -22,6 +22,7 @@ var lobby_button: Button
 var confirmation: ConfirmationDialog
 var pending := ""
 var end_shift_requested: Callable
+var tutorial_mode := false
 
 
 func _ready() -> void:
@@ -75,6 +76,7 @@ func open() -> void:
 	settings.hide()
 	menu_shell.show()
 	finish_button.visible = end_shift_requested.is_valid()
+	restart_button.text = "튜토리얼 다시 시작" if tutorial_mode else "시프트 다시 시작"
 	show()
 	set_paused(true)
 	resume_button.grab_focus()
@@ -104,11 +106,13 @@ func close_settings() -> void:
 
 func confirm(what: String) -> void:
 	pending = what
-	var actions := {"restart": "시프트 다시 시작", "lobby": "로비로 나가기", "finish": "시프트 종료"}
+	var actions := {"restart": restart_button.text, "lobby": "로비로 나가기", "finish": "시프트 종료"}
 	var action: String = actions[what]
 	confirmation.title = action
 	confirmation.ok_button_text = action
 	confirmation.dialog_text = "현재 기록을 저장하고 훈련 결과를 확인합니다." if what == "finish" else "이번 시프트의 진행과 기록은 저장되지 않습니다."
+	if tutorial_mode:
+		confirmation.dialog_text = "현재 연습 진행은 저장되지 않습니다."
 	confirmation.popup_centered()
 
 
@@ -120,7 +124,10 @@ func leave() -> void:
 		return
 	var flow := SceneFlowScript.get_flow(get_tree())
 	if pending == "restart":
-		flow.start_shift()
+		if tutorial_mode:
+			flow.start_tutorial()
+		else:
+			flow.start_shift()
 	else:
 		flow.to_lobby()
 

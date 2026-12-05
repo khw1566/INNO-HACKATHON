@@ -8,6 +8,7 @@ const FALLBACK_CARGO_TYPE := "empty"
 @onready var trail: ReplayTrailRenderer = $Trail
 @onready var vehicle: Node3D = $Forklift
 @onready var camera_rig: Node3D = $CameraRig
+@onready var replay_cameras: Node3D = $FactoryMap/Markers/ReplayCams
 
 var _previous_night := 0.0
 var _recorded_cargo := Node3D.new()
@@ -32,7 +33,9 @@ func _ready() -> void:
 			body.collision_mask = 0
 	player.prepare_scene()
 	player.data_loaded.connect(_prepare_replay)
-	camera_rig.set_mode("follow", vehicle)
+	player.loaded.connect(_on_replay_loaded)
+	vehicle.hide()
+	set_camera_mode("fixed", replay_cameras.get_node("Top"))
 
 
 func _exit_tree() -> void:
@@ -41,7 +44,16 @@ func _exit_tree() -> void:
 		night.call("set_night", _previous_night, true)
 
 
+func _on_replay_loaded(ok: bool, _error: String) -> void:
+	vehicle.visible = ok
+	if ok:
+		set_camera_mode("follow")
+	else:
+		set_camera_mode("fixed", replay_cameras.get_node("Top"))
+
+
 func _prepare_replay(replay: Dictionary) -> void:
+	$FactoryMap.set_replay_map(str(replay["header"]["map_id"]))
 	for body in _recorded_cargo.get_children():
 		_recorded_cargo.remove_child(body)
 		body.queue_free()

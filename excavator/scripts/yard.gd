@@ -4,6 +4,7 @@ const Art = preload("res://excavator/scripts/art.gd")
 const Surface = preload("res://excavator/scripts/impact_surface.gd")
 const ImpactProp = preload("res://excavator/scripts/impact_prop.gd")
 const TestCourse = preload("res://excavator/scripts/test_course.gd")
+const AFTERNOON_SKY := preload("res://assets/map/afternoon_sky.tres")
 signal surface_hit(body: CollisionObject3D, point: Vector3, normal: Vector3, strength: float)
 const DIG_CENTER := Vector3(-0.05, 0.0, 2.44)
 const DIG_SIZE := Vector2(4.32, 3.55)
@@ -118,8 +119,8 @@ func palette() -> void:
 func lighting() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.name = "LateMorning"
-	sun.rotation_degrees = Vector3(-52,-34,0)
-	sun.light_color = Color("#fff0d3")
+	sun.rotation_degrees = Vector3(-18, -28, 0)
+	sun.light_color = Color(1, 0.88, 0.73)
 	sun.light_energy = 1.06
 	sun.shadow_blur = 0.8
 	sun.shadow_enabled = true
@@ -127,15 +128,7 @@ func lighting() -> void:
 	add_child(sun)
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var air := ProceduralSkyMaterial.new()
-	air.sky_top_color = Color("#749ab8")
-	air.sky_horizon_color = Color("#d5dbd4")
-	air.ground_horizon_color = Color("#d5dbd4")
-	air.ground_bottom_color = Color("#8a826e")
-	air.sun_angle_max = 18
-	sky.sky_material = air
-	environment.sky = sky
+	environment.sky = AFTERNOON_SKY.duplicate_deep()
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#cedce0")
 	environment.ambient_light_energy = 0.39
@@ -145,8 +138,12 @@ func lighting() -> void:
 	environment.ssao_radius = 0.8
 	environment.ssao_intensity = 1.28
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("#c9d3c9")
+	environment.fog_light_color = Color(0.71, 0.74, 0.77)
+	environment.fog_sun_scatter = 0.16
 	environment.fog_density = 0.0033
+	environment.fog_sky_affect = 0.06
+	environment.fog_height = 2.0
+	environment.fog_height_density = 0.045
 	var world := WorldEnvironment.new()
 	world.environment = environment
 	add_child(world)

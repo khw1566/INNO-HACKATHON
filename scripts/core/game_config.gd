@@ -9,13 +9,13 @@ const DIFFICULTIES := ["easy", "normal", "hard"]
 const DEFAULTS := {
 	"easy": {"camera": "third_person", "allow_camera_toggle": true, "hud": "full", "controls": "simple",
 		"hazard_alerts": "visual_audio", "rule_multiplier": 0.5, "tip_threshold_scale": 1.3,
-		"stability_assist": 1.0, "steer_rate": 3.5, "hydraulic_delay": 0.0},
+		"stability_assist": 1.0, "steer_rate": 1.7, "steer_return_rate": 2.3, "hydraulic_delay": 0.0},
 	"normal": {"camera": "first_person", "allow_camera_toggle": true, "hud": "full", "controls": "standard",
 		"hazard_alerts": "audio", "rule_multiplier": 1.0, "tip_threshold_scale": 1.0,
-		"stability_assist": 0.7, "steer_rate": 2.5, "hydraulic_delay": 0.05},
+		"stability_assist": 0.7, "steer_rate": 1.4, "steer_return_rate": 2.0, "hydraulic_delay": 0.05},
 	"hard": {"camera": "first_person", "allow_camera_toggle": false, "hud": "none", "controls": "realistic",
 		"hazard_alerts": "none", "rule_multiplier": 1.5, "tip_threshold_scale": 0.85,
-		"stability_assist": 0.3, "steer_rate": 1.8, "hydraulic_delay": 0.15},
+		"stability_assist": 0.3, "steer_rate": 1.2, "steer_return_rate": 1.7, "hydraulic_delay": 0.15},
 }
 
 var difficulty: String = "normal"

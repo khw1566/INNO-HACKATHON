@@ -4,6 +4,8 @@ extends RefCounted
 ## 벽·지붕 충돌은 레이어 9(Buildings). 셔터는 말아 올린 상태(개구부 통과 가능)로 표현한다.
 
 const PropBuilder := preload("res://scripts/map/prop_builder.gd")
+const FloorMarkings := preload("res://scripts/map/floor_markings.gd")
+const WEATHERED_SIDING := preload("res://assets/map/weathered_siding.tres")
 
 const WALL_T := 0.25
 const HEIGHT := 7.0
@@ -24,8 +26,8 @@ static func build(parent: Node3D, rect: Rect2, shutters_x: Array, side_door_z: f
 	var z1 := rect.end.y
 	var t := WALL_T
 	var kit := PropBuilder.kit()
-	var wall_col := PropBuilder.color("cream")
-	var rib_col := PropBuilder.color("cream_dark")
+	var wall_col := Color("#a6aba3")
+	var trim := PropBuilder.kit()
 	var roof_col := PropBuilder.color("roof")
 	var boxes: Array = []
 
@@ -49,25 +51,8 @@ static func build(parent: Node3D, rect: Rect2, shutters_x: Array, side_door_z: f
 	_wall_z(kit, boxes, side_door_z - SIDE_DOOR_W * 0.5, side_door_z + SIDE_DOOR_W * 0.5, x0 + t * 0.5, SIDE_DOOR_H, HEIGHT, wall_col)
 	_wall_z(kit, boxes, side_door_z + SIDE_DOOR_W * 0.5, z1, x0 + t * 0.5, 0.0, HEIGHT, wall_col)
 
-	# 외벽 세로 리브(골강판 느낌). 개구부 위치는 피한다.
-	var x := x0 + 0.6
-	while x < x1 - 0.3:
-		var in_cut := false
-		for c in cuts:
-			if x > c[0] - 0.2 and x < c[1] + 0.2:
-				in_cut = true
-		var y_from := SHUTTER_H if in_cut else 0.0
-		kit.box(Vector3(x, (y_from + HEIGHT) * 0.5, z1 + 0.03), Vector3(0.08, HEIGHT - y_from, 0.06), rib_col)
-		kit.box(Vector3(x, HEIGHT * 0.5, z0 - 0.03), Vector3(0.08, HEIGHT, 0.06), rib_col)
-		x += 1.0
-	var z := z0 + 0.6
-	while z < z1 - 0.3:
-		kit.box(Vector3(x1 + 0.03, HEIGHT * 0.5, z), Vector3(0.06, HEIGHT, 0.08), rib_col)
-		if absf(z - side_door_z) > SIDE_DOOR_W * 0.5 + 0.2:
-			kit.box(Vector3(x0 - 0.03, HEIGHT * 0.5, z), Vector3(0.06, HEIGHT, 0.08), rib_col)
-		z += 1.0
 	# 하단 띠(걸레받이)
-	kit.box(Vector3((x0 + x1) * 0.5, 0.4, z0 - 0.05), Vector3(x1 - x0, 0.8, 0.04), PropBuilder.color("roof_dark"))
+	trim.box(Vector3((x0 + x1) * 0.5, 0.4, z0 - 0.05), Vector3(x1 - x0, 0.8, 0.04), PropBuilder.color("roof_dark"))
 
 	# 박공 지붕(용마루 X 방향)
 	var roof_kit := PropBuilder.kit()
@@ -86,44 +71,56 @@ static func build(parent: Node3D, rect: Rect2, shutters_x: Array, side_door_z: f
 		var xf := Transform3D(basis, center)
 		roof_kit.box(Vector3.ZERO, size, roof_col, xf)
 		shadow_kit.box(Vector3.ZERO, size, Color.WHITE, xf)
-	# 박공 벽(삼각형 부분은 박스 계단으로 근사)
+	# 벽 상단을 지붕 경사 안쪽에 맞춘다.
 	for gx in [x0 + t * 0.5, x1 - t * 0.5]:
-		for i in range(4):
-			var hgt := ridge_h * (1.0 - float(i) / 4.0)
-			var w := (z1 - z0) * (1.0 - float(i) / 4.0)
-			kit.box(Vector3(gx, HEIGHT + hgt * 0.5, mid_z), Vector3(t, hgt, w), wall_col)
-		shadow_kit.box(Vector3(gx, HEIGHT + ridge_h * 0.25, mid_z), Vector3(t, ridge_h * 0.5, z1 - z0), Color.WHITE)
+		var step_height := ridge_h / 12.0
+		for i in range(11):
+			var width := 2.0 * half_d * (1.0 - float(i + 1) / 12.0)
+			var center := Vector3(gx, HEIGHT + step_height * (i + 0.5), mid_z)
+			var size := Vector3(t, step_height, width)
+			kit.box(center, size, wall_col)
+			shadow_kit.box(center, size, Color.WHITE)
 	boxes.append([Vector3((x0 + x1) * 0.5, HEIGHT + 0.1, mid_z), Vector3(x1 - x0, 0.2, z1 - z0)])
 
 	# 셔터: 말아 올린 드럼 하우징 + 양쪽 가이드 레일
 	for c in cuts:
 		var cx: float = (c[0] + c[1]) * 0.5
-		kit.box(Vector3(cx, SHUTTER_H + 0.3, z1 + 0.25), Vector3(SHUTTER_W + 0.4, 0.6, 0.5), PropBuilder.color("steel_grey"))
+		trim.box(Vector3(cx, SHUTTER_H + 0.3, z1 + 0.25), Vector3(SHUTTER_W + 0.4, 0.6, 0.5), PropBuilder.color("steel_grey"))
+		for slat in range(4):
+			var height := SHUTTER_H + 0.04 + slat * 0.075
+			trim.box(Vector3(cx, height, z1 + 0.51), Vector3(SHUTTER_W, 0.052, 0.032), PropBuilder.color("roof_dark"))
 		for ex in [c[0] - 0.06, c[1] + 0.06]:
-			kit.box(Vector3(ex, SHUTTER_H * 0.5, z1 + 0.06), Vector3(0.12, SHUTTER_H, 0.14), PropBuilder.color("dark"))
+			trim.box(Vector3(ex, SHUTTER_H * 0.5, z1 + 0.06), Vector3(0.12, SHUTTER_H, 0.14), PropBuilder.color("dark"))
 		# 노란 경고 띠
-		kit.box(Vector3(cx, SHUTTER_H - 0.06, z1 + 0.02), Vector3(SHUTTER_W, 0.12, 0.05), PropBuilder.color("lane_yellow"))
+		trim.box(Vector3(cx, SHUTTER_H - 0.06, z1 + 0.02), Vector3(SHUTTER_W, 0.12, 0.05), PropBuilder.color("lane_yellow"))
 	# 측문 문틀
-	kit.box(Vector3(x0 - 0.05, SIDE_DOOR_H + 0.05, side_door_z), Vector3(0.12, 0.1, SIDE_DOOR_W + 0.2), PropBuilder.color("dark"))
+	trim.box(Vector3(x0 - 0.05, SIDE_DOOR_H + 0.05, side_door_z), Vector3(0.12, 0.1, SIDE_DOOR_W + 0.2), PropBuilder.color("dark"))
 
 	var mi := kit.to_instance(root, "Shell", false)
 	mi.set_meta("kind", "warehouse")
+	mi.material_override = WEATHERED_SIDING
+	trim.to_instance(root, "Trim", false)
 	roof_kit.to_instance(root, "Roof", false)
 	var shadow := shadow_kit.to_instance(root, "ShadowProxy")
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	PropBuilder.static_boxes(root, "Collision", Contracts.LAYER_BUILDING, boxes)
 
-	# 내부 바닥 표시: 셔터 안쪽 정지선, 통로 노란 라인
-	var floor_kit := PropBuilder.kit()
-	var y := 0.012
-	for c in cuts:
-		floor_kit.flat(Vector2(c[0], z1 - 1.6), Vector2(c[1], z1 - 1.3), y, PropBuilder.color("lane_white"))
-		floor_kit.flat(Vector2(c[0], z1 - 0.05), Vector2(c[1], z1 + 0.6), y, PropBuilder.color("lane_yellow"))
-	floor_kit.flat(Vector2(x0 + 0.4, z0 + 0.4), Vector2(x1 - 0.4, z0 + 0.52), y, PropBuilder.color("lane_yellow"))
-	floor_kit.flat(Vector2(x0 + 0.4, z1 - 0.52), Vector2(x1 - 0.4, z1 - 0.4), y, PropBuilder.color("lane_yellow"))
-	floor_kit.to_instance(root, "FloorMarks", false)
 	root.set_meta("rect", rect)
 	return root
+
+
+## 셔터 정지선과 창고 통로 경계를 야드 데칼에 함께 합성한다.
+static func add_floor_markings(marks: FloorMarkings, rect: Rect2, shutters_x: Array) -> void:
+	var yellow := PropBuilder.color("lane_yellow")
+	var white := PropBuilder.color("lane_white")
+	var south := rect.end.y
+	for x: float in shutters_x:
+		var left := x - SHUTTER_W * 0.5
+		var right := x + SHUTTER_W * 0.5
+		marks.flat(Vector2(left, south - 1.6), Vector2(right, south - 1.3), white)
+		marks.flat(Vector2(left, south - 0.05), Vector2(right, south + 0.6), yellow)
+	marks.flat(rect.position + Vector2(0.4, 0.4), Vector2(rect.end.x - 0.4, rect.position.y + 0.52), yellow)
+	marks.flat(Vector2(rect.position.x + 0.4, south - 0.52), rect.end - Vector2(0.4, 0.4), yellow)
 
 
 static func _wall_x(kit, boxes: Array, xa: float, xb: float, z: float, ya: float, yb: float, col: Color) -> void:

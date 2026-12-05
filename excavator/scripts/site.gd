@@ -18,6 +18,7 @@ const PauseMenu = preload("res://excavator/scripts/pause_menu.gd")
 const SkillTree = preload("res://excavator/skill-tree/skill_tree_ui.gd")
 const SiteSave = preload("res://excavator/scripts/site_save.gd")
 const Excavator = preload("res://excavator/scripts/player.gd")
+const SiteAudio = preload("res://excavator/scripts/site_audio.gd")
 const GOAL := 0.12
 const MAX_GRAINS := 84
 const MIN_SOIL_CLUMP := 0.0014
@@ -38,6 +39,7 @@ var soil = Soil.new()
 var dust := SoilDust.new()
 var track_decals := TrackDecals.new()
 var impact_effects := ImpactEffects.new()
+var site_audio: SiteAudio
 var orbit_focus := CameraAttributesPractical.new()
 var hud: Hud
 var lobby_preview := false
@@ -103,7 +105,7 @@ func _ready() -> void:
 	machine.ground_height = surface_y
 	machine.excavation_floor = soil.excavation_floor
 	machine.ground_traction = soil.traction_at
-	machine.obstacle_impact.connect(shift.impact)
+	machine.obstacle_impact.connect(on_obstacle_impact)
 	add_child(spill_bin)
 	spill_bin.name = "SpilledSoil"
 	make_markers()
@@ -116,6 +118,11 @@ func _ready() -> void:
 		cam_range = 13.8
 		ring.hide()
 	else:
+		site_audio = SiteAudio.new()
+		site_audio.name = "SiteAudio"
+		machine.add_child(site_audio)
+		machine.surface_hit.connect(site_audio.on_surface_hit)
+		yard.surface_hit.connect(site_audio.on_surface_hit)
 		hud = Hud.new()
 		add_child(hud)
 		hud.action_requested.connect(on_hud_action)
@@ -159,6 +166,7 @@ func _ready() -> void:
 
 func apply_graphics(config: ConfigFile) -> void:
 	LodSettings.apply_viewport(get_viewport(), LodSettings.level(config))
+	yard.environment.fog_enabled = CabViewSettings.option(config,"graphics",GraphicsSettings.FOG) == 1
 	var miniature := CabViewSettings.option(config,"graphics",GraphicsSettings.MINIATURE) == 1
 	yard.environment.adjustment_enabled = miniature
 	yard.environment.adjustment_brightness = 1.02
@@ -335,6 +343,13 @@ func apply_live_settings(config: ConfigFile) -> void:
 	update_cab_camera()
 
 
+func on_obstacle_impact(part: String, strength: float) -> void:
+	var previous_health: int = shift.condition.get(part, 100)
+	shift.impact(part, strength)
+	if site_audio and previous_health > 25 and shift.condition.get(part, 100) <= 25:
+		site_audio.play_failure()
+
+
 func toggle_camera() -> void:
 	if cab_view:
 		set_cab_view(false)
@@ -385,6 +400,8 @@ func _physics_process(delta: float) -> void:
 		not is_equal_approx(previous_slew,machine.slew) or not previous_angle.is_equal_approx(machine.angle) or \
 		not is_equal_approx(previous_blade,machine.blade_lowering)
 	shift.step(delta,working)
+	if site_audio:
+		site_audio.tick(delta, working, machine.travel_speed, machine.track_turn_distance)
 	calculate_soil(delta)
 	work_ground(delta)
 	soil.step(delta)
@@ -476,6 +493,8 @@ func calculate_soil(delta: float) -> void:
 			total_cut += grown
 			var contact: Vector3 = machine.tooth
 			contact.y = surface_y(contact)
+			if site_audio:
+				site_audio.play_scoop(contact)
 			dust.release(SoilDust.Source.SCOOP,contact,grown)
 			if rng.randf() < 0.6:
 				grain(machine.tooth,0.36)
@@ -523,6 +542,8 @@ func sift_soil(delta: float) -> void:
 
 
 func settle_soil(at: Vector3, amount: float, mix: Dictionary) -> void:
+	if site_audio:
+		site_audio.play_dump(at)
 	dust.release(SoilDust.Source.IMPACT,at,amount)
 	if soil.area_has(at):
 		soil.deposit(at,amount,mix)

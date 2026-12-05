@@ -8,6 +8,9 @@ const FOLLOW_HEIGHT := 1.35
 const DEFAULT_DISTANCE := 6.0
 const DEFAULT_PITCH := 0.30
 const FREE_SPEED := 8.0
+const CAB_FOV_MIN := 35.0
+const CAB_FOV_MAX := 100.0
+const CAB_FOV_STEP := 5.0
 
 var mode := "follow"
 var _vehicle: Node3D
@@ -18,6 +21,9 @@ var _orbit := Vector2(0.0, DEFAULT_PITCH)
 var _free_look := Vector2.ZERO
 var _distance := DEFAULT_DISTANCE
 var _arm_length := -1.0
+var _follow_reference_yaw := NAN
+var _default_fov: float
+var _cab_fov: float
 var _probe := SphereShape3D.new()
 
 @onready var camera: Camera3D = $Camera3D
@@ -25,15 +31,18 @@ var _probe := SphereShape3D.new()
 
 func _ready() -> void:
 	_probe.radius = 0.20
+	_default_fov = camera.fov
+	_cab_fov = _default_fov
 	camera.make_current()
 	camera.near = 0.06
 
 
-func setup(main: Node) -> void:
+func setup(main: Node, watch_difficulty := true) -> void:
 	_vehicle = main.get_node_or_null("Forklift") as Node3D
 	if _vehicle is ForkliftController:
 		_vehicle.camera_rig = self
-	GameConfig.difficulty_changed.connect(_apply_difficulty)
+	if watch_difficulty:
+		GameConfig.difficulty_changed.connect(_apply_difficulty)
 	_apply_difficulty(GameConfig.difficulty)
 
 
@@ -59,6 +68,7 @@ func set_mode(value: String, arg: Node3D = null) -> void:
 		_:
 			return
 	mode = value
+	camera.fov = _cab_fov if mode == "first_person" else _default_fov
 	_publish_view()
 	_update_view(0.0)
 
@@ -67,9 +77,28 @@ func _apply_difficulty(_name: String) -> void:
 	set_mode(str(GameConfig.get_param("camera", "first_person")))
 
 
+func show_rollover(side: float) -> void:
+	_orbit = Vector2(deg_to_rad(65.0) * (-1.0 if side < 0.0 else 1.0), DEFAULT_PITCH)
+	set_mode("follow")
+
+
+func set_follow_reference(yaw: float) -> void:
+	var changed := not (is_nan(yaw) and is_nan(_follow_reference_yaw)) and yaw != _follow_reference_yaw
+	_follow_reference_yaw = yaw
+	if changed:
+		_arm_length = -1.0
+	refresh_target()
+
+
+func refresh_target() -> void:
+	_update_view(0.0)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("camera_toggle") and is_instance_valid(_vehicle) and _target == _vehicle \
 			and bool(GameConfig.get_param("allow_camera_toggle", true)) and mode in ["follow", "first_person"]:
+		if _vehicle is ForkliftController and _vehicle.tipped:
+			return
 		set_mode("follow" if mode == "first_person" else "first_person")
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0:
@@ -88,9 +117,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			_:
 				return
 		get_viewport().set_input_as_handled()
-	elif mode == "follow" and event is InputEventMouseButton and event.pressed:
-		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			_distance = clampf(_distance + (-0.6 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.6), 3.0, 12.0)
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_MIDDLE and mode == "first_person":
+			_cab_fov = _default_fov
+			camera.fov = _cab_fov
+			get_viewport().set_input_as_handled()
+		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var step := -1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+			match mode:
+				"first_person":
+					_cab_fov = clampf(_cab_fov + step * CAB_FOV_STEP, CAB_FOV_MIN, CAB_FOV_MAX)
+					camera.fov = _cab_fov
+				"follow":
+					_distance = clampf(_distance + step * 0.6, 3.0, 12.0)
+				_:
+					return
 			get_viewport().set_input_as_handled()
 
 
@@ -107,7 +148,7 @@ func _publish_view() -> void:
 func _physics_process(dt: float) -> void:
 	if mode == "follow" and is_instance_valid(_target):
 		var pivot := _target.global_position + Vector3.UP * FOLLOW_HEIGHT
-		var offset := Basis(Vector3.UP, _heading(_target) + _orbit.x) * Vector3(0.0, sin(_orbit.y), -cos(_orbit.y))
+		var offset := _follow_offset()
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = _probe
 		query.transform.origin = pivot
@@ -134,13 +175,16 @@ func _update_view(dt: float) -> void:
 			camera.global_transform = Transform3D(basis, origin)
 		"follow":
 			var pivot := _target.global_position + Vector3.UP * FOLLOW_HEIGHT
-			var offset := Basis(Vector3.UP, _heading(_target) + _orbit.x) * Vector3(0.0, sin(_orbit.y), -cos(_orbit.y))
+			var offset := _follow_offset()
 			var length := _distance if _arm_length < 0.0 else maxf(0.01, _arm_length)
 			camera.global_transform = Transform3D(Basis.looking_at(-offset), pivot + offset * length)
 		"fixed":
 			camera.global_transform = _target.global_transform
 
 
-static func _heading(target: Node3D) -> float:
-	var forward := target.global_basis.z
-	return atan2(forward.x, forward.z)
+func _follow_offset() -> Vector3:
+	var f := _target.global_basis.z
+	var fixed_heading := not is_nan(_follow_reference_yaw)
+	var yaw := _follow_reference_yaw if fixed_heading else atan2(f.x, f.z)
+	var pitch := maxf(_orbit.y, 0.55) if fixed_heading else _orbit.y
+	return Basis(Vector3.UP, yaw + _orbit.x) * Vector3(0.0, sin(pitch), -cos(pitch))

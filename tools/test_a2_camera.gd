@@ -24,6 +24,27 @@ func _run() -> void:
 		"normal starts at the real driver's eye marker")
 	test.check((-camera.global_basis.z).dot(vehicle.global_basis.z) > 0.98, "cab camera faces forwards")
 
+	var default_fov := camera.fov
+	var eye_position := camera.global_position
+	for i in 20:
+		_camera_button(MOUSE_BUTTON_WHEEL_DOWN)
+	var wide_fov := camera.fov
+	test.check(wide_fov > default_fov and wide_fov <= 100.0
+		and camera.global_position.is_equal_approx(eye_position), "wheel down widens the cab view without moving the camera")
+	_toggle_view()
+	var chase_distance: float = rig._distance
+	_camera_button(MOUSE_BUTTON_WHEEL_DOWN)
+	test.check(rig.mode == "follow" and is_equal_approx(camera.fov, default_fov)
+		and rig._distance > chase_distance, "chase view scroll changes distance and keeps its lens")
+	_toggle_view()
+	test.check(rig.mode == "first_person" and is_equal_approx(camera.fov, wide_fov),
+		"returning to the cab restores its zoom")
+	for i in 20:
+		_camera_button(MOUSE_BUTTON_WHEEL_UP)
+	test.check(camera.fov < default_fov and camera.fov >= 35.0, "wheel up zooms in within the cab FOV limit")
+	_camera_button(MOUSE_BUTTON_MIDDLE)
+	test.check(is_equal_approx(camera.fov, default_fov), "middle click restores the authored cab FOV")
+
 	var key: Area3D = picker._areas["key"]
 	test.check(picker.enabled and picker._pick(camera.unproject_position(key.global_position)) == "key",
 		"cab camera ray selects the real ignition key")
@@ -107,3 +128,12 @@ func _toggle_view() -> void:
 	event.action = &"camera_toggle"
 	event.pressed = true
 	root.push_input(event)
+
+
+func _camera_button(button: MouseButton) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = true
+	event.position = root.get_visible_rect().get_center()
+	event.global_position = event.position
+	root.push_input(event, true)

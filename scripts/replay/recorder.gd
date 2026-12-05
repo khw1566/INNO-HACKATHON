@@ -11,6 +11,8 @@ signal saved(path: String)
 signal snapshot_taken(snapshot: Dictionary)
 
 const SNAPSHOT_EVERY := Contracts.PHYSICS_HZ / Contracts.SNAPSHOT_HZ  # 6
+const ROLLOVER_SNAPSHOT_EVERY := 2  # 30 Hz, 급선회와 전도 초기 자세
+const ROLLOVER_DETAIL_TICKS := Contracts.PHYSICS_HZ
 const GROUP_PERF := "perf_governor"
 
 ## shift_started → begin, shift_ended → finish 를 자동으로.
@@ -36,6 +38,7 @@ var _main: Node
 var _vehicle: Node
 var _prev_input: Contracts.InputState
 var _last_tick := -1
+var _rollover_tick := -1
 var _connected := false
 
 
@@ -77,6 +80,7 @@ func begin(extra: Dictionary = {}) -> void:
 	events = []
 	chain_checksum = ReplayChecksum.EMPTY_CHAIN
 	_prev_input = null
+	_rollover_tick = -1
 	max_frame_usec = 0
 	last_frame_usec = 0
 	last_error = ""
@@ -155,10 +159,22 @@ func _sample(abs_tick: int) -> void:
 		if not delta.is_empty():
 			inputs.append({"tick": rel, "in": delta})
 			_prev_input = input.duplicate_state()
-	if rel % SNAPSHOT_EVERY == 0:
+	if rel % SNAPSHOT_EVERY == 0 or rel == _rollover_tick or _needs_rollover_sample(rel, input):
 		var snap := build_snapshot(get_tree(), _vehicle, rel, false)
 		snapshots.append(snap)
 		snapshot_taken.emit(snap)
+
+
+func _needs_rollover_sample(tick: int, input: Contracts.InputState) -> bool:
+	if tick % ROLLOVER_SNAPSHOT_EVERY != 0:
+		return false
+	if _rollover_tick >= 0:
+		return tick <= _rollover_tick + ROLLOVER_DETAIL_TICKS
+	if input == null or absf(input.steer) < 0.15:
+		return false
+	var motion := ReplayProbe.vehicle_state(_vehicle)
+	return absf(motion.speed_kmh) >= VehicleParams.TIP_HIGH_SPEED_KMH \
+		and motion.fork_tip_height - motion.transform.origin.y >= VehicleParams.TIP_HIGH_FORK_M
 
 
 ## InputState.diff와 같은 결과, 바뀐 게 없으면 할당 없이 빈 Dictionary.
@@ -206,6 +222,8 @@ func _on_event(e: Dictionary, signal_name: String) -> void:
 	d["tick"] = abs_tick - start_tick
 	d["t"] = snappedf(float(d["tick"]) / Contracts.PHYSICS_HZ, 0.001)
 	d["signal"] = signal_name
+	if signal_name == "tip_over":
+		_rollover_tick = int(d["tick"])
 	events.append(d)
 
 

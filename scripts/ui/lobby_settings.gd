@@ -30,7 +30,7 @@ const CONTROLS := [
 ]
 const SECTIONS := {"graphics": GRAPHICS, "audio": AUDIO, "controls": CONTROLS}
 const TABS := ["그래픽", "오디오", "조작", "기타"]
-const KEY_GUIDE := "W/S 가속·브레이크  A/D 조향  1/2/3 전진·중립·후진  Space 주차 브레이크\nR/F 포크  T/G 틸트  H 경적  L/B 전조등·경광등  J 벨트  I/K 시동  P 전화 무시  F1 시점  Esc 일시정지"
+const KEY_GUIDE := "W/S 가속·브레이크  A/D 조향  1/2/3 전진·중립·후진  Space 주차 브레이크\n4/5/6 기어 1/2/3단 (1단 정밀 작업)\nR/F 포크  T/G 틸트  H 경적  L/B 전조등·경광등  J 벨트  I/K 시동  P 전화 무시  F1 시점  Esc 일시정지\n운전석 시야각  휠 위로 확대  휠 아래로 광각  휠 클릭으로 초기화"
 const BRIDGE_URL := "http://127.0.0.1:8765"
 
 var choices: Dictionary = {}

@@ -1,0 +1,12 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/materials/forklift_mechanical.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" path="res://assets/forklift/meshes/M13_Chassis_Forklift_Base_Color.png" id="2_palette"]
+[ext_resource type="Texture2D" path="res://assets/forklift/meshes/M13_Chassis_Forklift_Metal_Rough.png" id="3_finish"]
+[ext_resource type="Texture2D" path="res://assets/materials/steel_abrasion.png" id="4_detail"]
+
+[resource]
+shader = ExtResource("1_shader")
+shader_parameter/palette_color = ExtResource("2_palette")
+shader_parameter/palette_finish = ExtResource("3_finish")
+shader_parameter/detail_map = ExtResource("4_detail")

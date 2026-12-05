@@ -5,13 +5,15 @@ signal graphics_saved(config: ConfigFile)
 
 const CabViewSettings = preload("res://excavator/scripts/cab_view_settings.gd")
 const LodSettings = preload("res://excavator/scripts/lod_settings.gd")
+const AUDIO_CREDITS := "res://excavator/assets/audio/credits.txt"
 const PARTICLES := ["particles","파티클 효과",["끄기","낮음","중간","높음"],3]
 const MINIATURE := ["miniature","미니어처 효과",["끄기","켜기"],1]
+const FOG := ["fog","연무 효과",["끄기","켜기"],1]
 const GRAPHICS := [
 	["shadows","그림자 품질",["끄기","낮음","중간","높음"],3],
 	["antialiasing","안티에일리어싱",["끄기","2× MSAA","4× MSAA","8× MSAA"],1],
 	["textures","텍스처 품질",["낮음","중간","높음"],2],
-	["fog","연무 효과",["끄기","켜기"],1],
+	FOG,
 	LodSettings.OPTION,
 	PARTICLES,
 	MINIATURE,
@@ -47,6 +49,12 @@ func _ready() -> void:
 		tabs.add_child(pane)
 		if tab=="그래픽":
 			build_options(pane,GRAPHICS)
+		elif tab=="오디오":
+			var credits := RichTextLabel.new()
+			credits.bbcode_enabled = true
+			credits.text = "음량은 메인 로비의 설정에서 조절합니다.\n\n" + FileAccess.get_file_as_string(AUDIO_CREDITS)
+			credits.meta_clicked.connect(func(link: Variant) -> void: OS.shell_open(str(link)))
+			pane.add_child(credits)
 		elif tab=="게임플레이":
 			build_options(pane,CabViewSettings.OPTIONS)
 		else:

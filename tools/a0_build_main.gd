@@ -5,6 +5,7 @@ extends SceneTree
 const OUT := "res://scenes/main.tscn"
 const MAP := "res://scenes/factory_map.tscn"
 const PLACEHOLDER := "res://assets/forklift_placeholder/forklift_placeholder.tscn"
+const YARD_ENVIRONMENT := preload("res://assets/map/yard_environment.tres")
 
 var scene_root: Node3D
 
@@ -66,35 +67,14 @@ func build() -> void:
 	cam.fov = 60.0
 	add(scene_root, CanvasLayer.new(), "Hud")
 
-	# Sun / WorldEnvironment: MX-22 따뜻한 낮 하늘(gyeongju_map.setup_environment). NightCycle이 이름으로 찾는다.
+	# NightCycle이 Sun과 WorldEnvironment를 이름으로 찾는다.
 	var sun := add(scene_root, DirectionalLight3D.new(), "Sun") as DirectionalLight3D
-	sun.rotation_degrees = Vector3(-52, -35, 0)
-	sun.light_color = Color("#fff1dc")
+	sun.rotation_degrees = Vector3(-18, -28, 0)
+	sun.light_color = Color(1, 0.88, 0.73)
 	sun.light_energy = 1.15
 	sun.shadow_enabled = true
-	var air := ProceduralSkyMaterial.new()
-	air.sky_top_color = Color("#72a2ce")
-	air.sky_horizon_color = Color("#d3e1df")
-	air.ground_horizon_color = Color("#becbc3")
-	air.ground_bottom_color = Color("#9aa193")
-	air.sun_angle_max = 7.0
-	air.sun_curve = 5.5
-	var sky := Sky.new()
-	sky.sky_material = air
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.60
-	env.ambient_light_color = Color("#e5e8d2")
-	env.ambient_light_energy = 0.63
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color("#c5d5ce")
-	env.fog_sky_affect = 0.28
-	env.fog_density = 0.002
 	var we := add(scene_root, WorldEnvironment.new(), "WorldEnvironment") as WorldEnvironment
-	we.environment = env
+	we.environment = YARD_ENVIRONMENT
 
 
 func add(parent: Node, child: Node, n: String) -> Node:

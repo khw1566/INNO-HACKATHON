@@ -83,6 +83,8 @@ func _find_pickable() -> RigidBody3D:
 func _pocket_check(pallet: RigidBody3D) -> bool:
 	var inv := pallet.global_transform.affine_inverse()
 	var pocket_top: float = float(pallet.get_meta("pocket_top", P.POCKET_TOP_DEFAULT))
+	var pocket_center := float(pallet.get_meta("pocket_center_x", P.POCKET_CENTER_X))
+	var pocket_half_width := float(pallet.get_meta("pocket_half_width", P.POCKET_HALF_W))
 	var min_gap := INF
 	for i in blades.size():
 		var blade := blades[i]
@@ -95,7 +97,7 @@ func _pocket_check(pallet: RigidBody3D) -> bool:
 			var p := blade_in_pallet * Vector3(0.0, size.y * 0.5, z)
 			if absf(p.z) > P.PALLET_HALF_DEPTH:
 				continue
-			if absf(absf(p.x) - P.POCKET_CENTER_X) > P.POCKET_HALF_W:
+			if absf(absf(p.x) - pocket_center) > pocket_half_width:
 				continue
 			if p.y < -0.05 or p.y > pocket_top + 0.06:
 				continue
@@ -109,6 +111,12 @@ func _pocket_check(pallet: RigidBody3D) -> bool:
 		min_gap = minf(min_gap, top_min - pocket_top)
 	last_top_gap = min_gap
 	return blades.size() == 2 and min_gap >= -P.ATTACH_TOL
+
+
+## 체크포인트의 포크 기준 화물 위치를 복원한다.
+func restore_carried(pallet: RigidBody3D, offset: Transform3D) -> void:
+	pallet.global_transform = fork_mount.global_transform * offset
+	_attach(pallet)
 
 
 func _attach(pallet: RigidBody3D) -> void:
@@ -179,7 +187,7 @@ func drop_fell(cause: String) -> void:
 func _restore_cleared_forks() -> void:
 	for i in range(_released_on_support.size() - 1, -1, -1):
 		var pallet := _released_on_support[i]
-		if not is_instance_valid(pallet):
+		if not is_instance_valid(pallet) or not pallet.is_inside_tree():
 			_released_on_support.remove_at(i)
 			continue
 		var footprint := AABB(Vector3(-0.55, -0.10, -0.55), Vector3(1.10, 2.2, 1.10))
