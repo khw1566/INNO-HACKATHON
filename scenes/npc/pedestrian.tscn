@@ -1,0 +1,48 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/npc/pedestrian.gd" id="1_ped"]
+[ext_resource type="Script" path="res://scripts/npc/npc_visual.gd" id="2_vis"]
+
+[sub_resource type="CapsuleShape3D" id="Capsule_body"]
+radius = 0.3
+height = 1.75
+
+[sub_resource type="SphereShape3D" id="Sphere_aware"]
+radius = 8.0
+
+[sub_resource type="SystemFont" id="Font_ko"]
+font_names = PackedStringArray("Malgun Gothic", "Noto Sans CJK KR", "Noto Sans KR", "sans-serif")
+
+[node name="Pedestrian" type="CharacterBody3D" groups=["npc"]]
+collision_layer = 16
+collision_mask = 263
+script = ExtResource("1_ped")
+
+[node name="Collision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.875, 0)
+shape = SubResource("Capsule_body")
+
+[node name="Visual" type="Node3D" parent="."]
+script = ExtResource("2_vis")
+
+[node name="Awareness" type="Area3D" parent="."]
+collision_layer = 512
+collision_mask = 2
+monitorable = false
+
+[node name="Shape" type="CollisionShape3D" parent="Awareness"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+shape = SubResource("Sphere_aware")
+
+[node name="Bubble" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.15, 0)
+visible = false
+billboard = 1
+no_depth_test = true
+modulate = Color(1, 0.92, 0.25, 1)
+outline_modulate = Color(0.08, 0.08, 0.1, 1)
+text = "!"
+font = SubResource("Font_ko")
+font_size = 64
+outline_size = 14
+pixel_size = 0.004
