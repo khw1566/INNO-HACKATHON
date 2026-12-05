@@ -1,0 +1,15 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/main.tscn" id="1_main"]
+[ext_resource type="Script" path="res://scripts/npc/npc_spawner.gd" id="2_spawner"]
+[ext_resource type="Script" path="res://scripts/hazard/hazard_director.gd" id="3_director"]
+[ext_resource type="Script" path="res://tools/test_a3_factory.gd" id="4_test_factory"]
+
+[node name="FactoryA3" instance=ExtResource("1_main")]
+script = ExtResource("4_test_factory")
+
+[node name="Npcs" parent="." index="2"]
+script = ExtResource("2_spawner")
+
+[node name="HazardDirector" parent="Directors" index="0"]
+script = ExtResource("3_director")

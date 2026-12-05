@@ -1,0 +1,110 @@
+{
+  "day_shift_01": {
+    "title": "주간 시프트 · 출고 준비",
+    "night": false,
+    "seed": 1201,
+    "duration_s": 420,
+    "events": [
+      {
+        "id": "day_cross",
+        "type": "pedestrian_cross",
+        "trigger": {"kind": "zone_enter", "zone_id": "warehouse", "who": "forklift", "after_s": 15},
+        "params": {"path_id": "p_guard_warehouse", "role": "worker", "distracted": true, "lead_m": 7}
+      },
+      {
+        "id": "day_phone",
+        "type": "phone",
+        "trigger": {"kind": "load_picked", "count": 1, "delay_s": 5},
+        "params": {"ring_s": 12, "caller": "팀장님"}
+      },
+      {
+        "id": "day_visitor",
+        "type": "intruder",
+        "trigger": {"kind": "time", "at_s": 180, "jitter_s": 30},
+        "params": {"spawn_source": "guardhouse", "path_id": "p_guard_warehouse", "target_zone": "warehouse", "role": "visitor"}
+      },
+      {
+        "id": "day_urgent",
+        "type": "tip_risk_bait",
+        "trigger": {"kind": "zone_enter", "zone_id": "warehouse", "who": "forklift", "count": 2},
+        "params": {"message": "트럭 출발이 앞당겨졌습니다. 창고 안쪽으로 이동해 주세요.", "timer_s": 90, "slot_id": "wh_r2_b1_l0_a"}
+      },
+      {
+        "id": "day_block",
+        "type": "blocked_aisle",
+        "trigger": {"kind": "random", "window_s": [120, 280], "chance": 0.7},
+        "params": {"zone_id": "warehouse", "blocker": "worker_crouching", "offset_x": -9}
+      }
+    ]
+  },
+  "night_shift_01": {
+    "title": "야간 시프트 · 입고 정리",
+    "night": true,
+    "seed": 2201,
+    "duration_s": 420,
+    "events": [
+      {
+        "id": "night_check",
+        "type": "night_start",
+        "trigger": {"kind": "time", "at_s": 1},
+        "params": {"zone_id": "loading_dock", "offset_x": -5, "timer_s": 30}
+      },
+      {
+        "id": "night_cross",
+        "type": "pedestrian_cross",
+        "trigger": {"kind": "zone_enter", "zone_id": "loading_dock", "who": "forklift", "after_s": 10},
+        "params": {"path_id": "p_dock_patrol", "role": "worker", "lead_m": 8}
+      },
+      {
+        "id": "night_phone",
+        "type": "phone",
+        "trigger": {"kind": "load_delivered", "count": 1, "delay_s": 4},
+        "params": {"ring_s": 12, "caller": "경비실"}
+      }
+    ]
+  },
+  "demo_short": {
+    "title": "3분 안전 실습",
+    "night": false,
+    "seed": 3101,
+    "duration_s": 180,
+    "events": [
+      {
+        "id": "demo_cross",
+        "type": "pedestrian_cross",
+        "trigger": {"kind": "time", "at_s": 8},
+        "params": {"path_id": "p_guard_warehouse", "role": "worker", "distracted": true, "lead_m": 10}
+      },
+      {
+        "id": "demo_phone",
+        "type": "phone",
+        "trigger": {"kind": "after_event", "event_id": "demo_cross", "delay_s": 3},
+        "params": {"ring_s": 12, "caller": "팀장님"}
+      },
+      {
+        "id": "demo_visitor",
+        "type": "intruder",
+        "trigger": {"kind": "time", "at_s": 38, "jitter_s": 3},
+        "params": {"spawn_source": "guardhouse", "path_id": "p_guard_warehouse", "target_zone": "warehouse", "role": "visitor"}
+      },
+      {
+        "id": "demo_urgent",
+        "type": "tip_risk_bait",
+        "trigger": {"kind": "time", "at_s": 60},
+        "params": {"message": "출발 시간이 앞당겨졌습니다. 창고 안쪽으로 이동해 주세요.", "timer_s": 24, "slot_id": "wh_r2_b1_l0_a"}
+      },
+      {
+        "id": "demo_block",
+        "type": "blocked_aisle",
+        "trigger": {"kind": "random", "window_s": [88, 94], "chance": 1},
+        "params": {"zone_id": "warehouse", "blocker": "worker_crouching", "offset_x": -9}
+      },
+      {
+        "id": "demo_night",
+        "type": "night_start",
+        "trigger": {"kind": "time", "at_s": 140},
+        "params": {"zone_id": "loading_dock", "offset_x": -5, "timer_s": 30}
+      }
+    ]
+  }
+}

@@ -18,6 +18,8 @@ const WORK := "WORK"  # 추가 상태: 쪼그려 앉아 작업(통로 막힘). �
 const STATES := [IDLE, WALK, DISTRACTED, YIELD, STARTLED, CROSSING, HIT, WORK]
 
 const DT := 1.0 / 60.0
+const FAR_DISTANCE := 30.0
+const FAR_TICKS := 4
 const WALK_SPEED := 1.3
 const DISTRACTED_SPEED := 0.9
 const TURN_RATE := 4.0  # rad/s
@@ -73,6 +75,8 @@ var _collision_seen_tick := -100000
 var _pending_report_tick := -1
 var _route_end_state := IDLE
 var _bubble_s := 0.0
+var _far_ticks := 0
+var _step_dt := DT
 
 @onready var visual: Node3D = get_node_or_null("Visual")
 @onready var bubble: Label3D = get_node_or_null("Bubble")
@@ -216,16 +220,23 @@ func current_speed() -> float:
 
 
 func _physics_process(_delta: float) -> void:
-	if replay_driven:
+	if replay_driven or SimClock.paused:
 		return
 	if _pending_report_tick >= 0 and SimClock.tick >= _pending_report_tick:
 		_report_collision()
-	_tick_bubble()
 	if state == HIT:
 		state_time += DT
+		if visual:
+			visual.call("animate", DT, state, 0.0)
 		return
-	state_time += DT
 	var fk := forklift_info()
+	_far_ticks += 1
+	if not fk.is_empty() and float(fk["dist"]) > FAR_DISTANCE and _far_ticks < FAR_TICKS:
+		return
+	_step_dt = DT * _far_ticks
+	_far_ticks = 0
+	_tick_bubble()
+	state_time += _step_dt
 	if not fk.is_empty():
 		_check_hit(fk)
 		if state == HIT:
@@ -250,14 +261,17 @@ func _physics_process(_delta: float) -> void:
 			if not fk.is_empty() and bool(fk["horn"]) and float(fk["dist"]) <= HORN_RADIUS and state_time > 0.5:
 				_show_bubble("지나가세요", 1.5)
 	if visual and visual.has_method("animate"):
-		visual.call("animate", DT, state, current_speed() if state in [WALK, DISTRACTED, CROSSING] else 0.0)
+		var camera := get_viewport().get_camera_3d()
+		var on_screen := camera == null or camera.is_position_in_frustum(global_position + Vector3.UP * 0.9)
+		var animation_speed := current_speed() if on_screen and state in [WALK, DISTRACTED, CROSSING] else 0.0
+		visual.call("animate", _step_dt, state, animation_speed)
 
 
 func _advance(v: float) -> void:
 	if _route.size() < 2:
 		return
 	var len := route_length()
-	_offset += v * DT * float(_dir)
+	_offset += v * _step_dt * float(_dir)
 	if _offset >= len or _offset <= 0.0:
 		if loop_route and _route[0].distance_to(_route[_route.size() - 1]) < 0.05:
 			_offset = fposmod(_offset, len)
@@ -287,7 +301,7 @@ func _place(p: Vector3) -> void:
 func _turn_toward(target: Vector3) -> void:
 	var want := _yaw_toward(target)
 	var d := wrapf(want - _yaw, -PI, PI)
-	_yaw += clampf(d, -TURN_RATE * DT, TURN_RATE * DT)
+	_yaw += clampf(d, -TURN_RATE * _step_dt, TURN_RATE * _step_dt)
 	rotation.y = _yaw
 
 
@@ -341,20 +355,21 @@ func _update_awareness(fk: Dictionary) -> void:
 	var dist: float = fk["dist"]
 	if aware and dist > AWARE_FORGET:
 		aware = false
-	if aware or dist > AWARE_RADIUS:
+	if aware or dist > REVERSE_ALARM_RADIUS:
 		return
 	var horn_heard: bool = bool(fk["horn"]) and dist <= HORN_RADIUS
 	var alarm_heard: bool = bool(fk["reverse"]) and float(fk["speed"]) > 0.1 and dist <= REVERSE_ALARM_RADIUS
 	var to_fk: Vector3 = fk["pos"] - global_position
 	to_fk.y = 0.0
 	var facing := Vector3(sin(_yaw), 0.0, cos(_yaw))
-	var in_fov := to_fk.length() < 0.01 or rad_to_deg(facing.angle_to(to_fk.normalized())) <= FOV_HALF_DEG
+	var in_fov := dist <= AWARE_RADIUS and (
+		to_fk.length() < 0.01 or rad_to_deg(facing.angle_to(to_fk.normalized())) <= FOV_HALF_DEG)
 	if state == CROSSING and _offset < ignore_awareness_until_m:
 		in_fov = false
 		alarm_heard = false
 	if distracted and state in [DISTRACTED, CROSSING]:
 		# 휴대폰을 보는 중: 시야로만, 초당 30% 확률.
-		if in_fov and rng.randf() < 1.0 - pow(1.0 - DISTRACTED_NOTICE_PER_S, DT):
+		if in_fov and rng.randf() < 1.0 - pow(1.0 - DISTRACTED_NOTICE_PER_S, _step_dt):
 			aware = true
 		return
 	if in_fov or horn_heard or alarm_heard:
@@ -378,7 +393,7 @@ func _react_while_moving(fk: Dictionary) -> void:
 		aware = true
 		_begin_startle(fk)
 		return
-	if aware and dist <= YIELD_DIST and (_approaching(fk) or float(fk["speed"]) > 0.5):
+	if aware and dist <= YIELD_DIST and _approaching(fk):
 		if state == CROSSING and _offset < ignore_awareness_until_m and not horn_near:
 			return
 		set_state(YIELD)
@@ -391,7 +406,7 @@ func _tick_yield(fk: Dictionary) -> void:
 	_turn_toward(fk["pos"])
 	var dist: float = fk["dist"]
 	if float(fk["speed"]) < 0.15:
-		_stopped_s += DT
+		_stopped_s += _step_dt
 	else:
 		_stopped_s = 0.0
 	if dist <= STARTLE_DIST * 0.7 and _approaching(fk):
@@ -498,7 +513,7 @@ func _show_bubble(text: String, seconds: float) -> void:
 
 func _tick_bubble() -> void:
 	if _bubble_s > 0.0:
-		_bubble_s -= DT
+		_bubble_s -= _step_dt
 		if _bubble_s <= 0.0 and bubble:
 			bubble.visible = false
 	if bubble and state == DISTRACTED and not bubble.visible:
