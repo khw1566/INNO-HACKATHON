@@ -7,6 +7,8 @@ const SLOTS := ["World", "Forklift", "Npcs", "Directors/HazardDirector", "Direct
 
 ## 맵 교체 전 기본 스폰(앞액슬 지면점).
 const DEFAULT_SPAWN := Transform3D.IDENTITY
+## 임시 카메라 위치(지게차 로컬: 오른쪽 뒤 위).
+const PLACEHOLDER_CAMERA_OFFSET := Vector3(-3.0, 3.2, -5.5)
 
 
 func _ready() -> void:
@@ -14,6 +16,7 @@ func _ready() -> void:
 	SimClock.reset()
 	EventBus.clear_log()
 	place_forklift_at_spawn()
+	place_placeholder_camera()
 	for path in SLOTS:
 		var slot := get_node_or_null(path)
 		if slot == null:
@@ -31,6 +34,18 @@ func place_forklift_at_spawn() -> void:
 		return
 	var spawn := get_node("World").find_child("PlayerSpawn", true, false) as Node3D
 	forklift.global_transform = spawn.global_transform if spawn else DEFAULT_SPAWN
+
+
+## A2 camera_rig가 붙기 전 임시 카메라: 지게차 뒤쪽 위에서 바라본다. 자리에 setup이 있으면 건드리지 않는다.
+func place_placeholder_camera() -> void:
+	var rig := get_node_or_null("CameraRig")
+	var cam := get_node_or_null("CameraRig/Camera3D") as Camera3D
+	var forklift := get_node_or_null("Forklift") as Node3D
+	if rig == null or cam == null or forklift == null or rig.has_method("setup"):
+		return
+	var xf := forklift.global_transform
+	var eye := xf * PLACEHOLDER_CAMERA_OFFSET
+	cam.global_transform = Transform3D(Basis(), eye).looking_at(xf * Vector3(0, 1.0, 1.5), Vector3.UP)
 
 
 ## 그룹 forklift의 첫 노드(다른 트랙이 차량을 찾을 때 경로 대신 사용).

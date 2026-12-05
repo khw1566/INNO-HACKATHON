@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="PackedScene" path="../meshes/M24_ForkTine.glb" id="1"]
+[node name="M24_ForkTine" type="Node3D"]
+[node name="Visual" parent="." instance=ExtResource("1")]

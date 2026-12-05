@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="PackedScene" path="../meshes/M27_LiftChainSheave.glb" id="1"]
+[node name="M27_LiftChainSheave" type="Node3D"]
+[node name="Visual" parent="." instance=ExtResource("1")]

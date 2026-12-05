@@ -1,0 +1,221 @@
+[gd_scene load_steps=34 format=3]
+[ext_resource type="Script" path="forklift_rig.gd" id="rig"]
+[ext_resource type="PackedScene" path="modules/M01_SteeringWheel.tscn" id="m1"]
+[ext_resource type="PackedScene" path="modules/M02_SteeringColumn.tscn" id="m2"]
+[ext_resource type="PackedScene" path="modules/M03_AcceleratorPedal.tscn" id="m3"]
+[ext_resource type="PackedScene" path="modules/M04_BrakePedal.tscn" id="m4"]
+[ext_resource type="PackedScene" path="modules/M05_IgnitionKey.tscn" id="m5"]
+[ext_resource type="PackedScene" path="modules/M06_DirectionSelector.tscn" id="m6"]
+[ext_resource type="PackedScene" path="modules/M07_ParkingBrake.tscn" id="m7"]
+[ext_resource type="PackedScene" path="modules/M08_InstrumentCluster.tscn" id="m8"]
+[ext_resource type="PackedScene" path="modules/M09_LiftLever.tscn" id="m9"]
+[ext_resource type="PackedScene" path="modules/M10_TiltLever.tscn" id="m10"]
+[ext_resource type="PackedScene" path="modules/M11_SideShiftLever.tscn" id="m11"]
+[ext_resource type="PackedScene" path="modules/M12_OperatorSeat.tscn" id="m12"]
+[ext_resource type="PackedScene" path="modules/M13_Chassis.tscn" id="m13"]
+[ext_resource type="PackedScene" path="modules/M14_Counterweight.tscn" id="m14"]
+[ext_resource type="PackedScene" path="modules/M15_CabFrame.tscn" id="m15"]
+[ext_resource type="PackedScene" path="modules/M16_CabGlazing.tscn" id="m16"]
+[ext_resource type="PackedScene" path="modules/M17_FrontDriveAxle.tscn" id="m17"]
+[ext_resource type="PackedScene" path="modules/M18_RearSteerAxle.tscn" id="m18"]
+[ext_resource type="PackedScene" path="modules/M19_FrontWheel.tscn" id="m19"]
+[ext_resource type="PackedScene" path="modules/M20_RearWheel.tscn" id="m20"]
+[ext_resource type="PackedScene" path="modules/M21_OuterMast.tscn" id="m21"]
+[ext_resource type="PackedScene" path="modules/M22_InnerMast.tscn" id="m22"]
+[ext_resource type="PackedScene" path="modules/M23_ForkCarriage.tscn" id="m23"]
+[ext_resource type="PackedScene" path="modules/M24_ForkTine.tscn" id="m24"]
+[ext_resource type="PackedScene" path="modules/M25_LiftCylinder.tscn" id="m25"]
+[ext_resource type="PackedScene" path="modules/M26_TiltCylinder.tscn" id="m26"]
+[ext_resource type="PackedScene" path="modules/M27_LiftChainSheave.tscn" id="m27"]
+[ext_resource type="PackedScene" path="modules/M28_SideShiftFrame.tscn" id="m28"]
+[ext_resource type="PackedScene" path="modules/M29_Headlamp.tscn" id="m29"]
+[ext_resource type="PackedScene" path="modules/M30_TailLamp.tscn" id="m30"]
+[ext_resource type="PackedScene" path="modules/M31_Beacon.tscn" id="m31"]
+[ext_resource type="PackedScene" path="modules/M32_ExhaustStack.tscn" id="m32"]
+
+[node name="Forklift" type="Node3D"]
+script = ExtResource("rig")
+
+[node name="Chassis" parent="." instance=ExtResource("m13")]
+position = Vector3(0, 0, 0)
+
+[node name="Counterweight" parent="." instance=ExtResource("m14")]
+position = Vector3(0, 0.68, -1.48)
+
+[node name="CabFrame" parent="." instance=ExtResource("m15")]
+position = Vector3(0, 0.738, -0.494)
+
+[node name="Glazing" parent="." instance=ExtResource("m16")]
+position = Vector3(0, 0.738, -0.494)
+
+[node name="Exhaust" parent="Counterweight" instance=ExtResource("m32")]
+position = Vector3(-0.4, 0.385, 0.156)
+
+[node name="Beacon" parent="CabFrame" instance=ExtResource("m31")]
+position = Vector3(0, 1.303, -0.338)
+
+[node name="Seat" parent="CabFrame" instance=ExtResource("m12")]
+position = Vector3(0, 0.047, -0.376)
+
+[node name="SteeringColumn" parent="CabFrame" instance=ExtResource("m2")]
+position = Vector3(0, 0.014, 0.231)
+
+[node name="Accelerator" parent="CabFrame" instance=ExtResource("m3")]
+position = Vector3(-0.255, 0.002, 0.401)
+
+[node name="Brake" parent="CabFrame" instance=ExtResource("m4")]
+position = Vector3(-0.12, 0.002, 0.384)
+
+[node name="Ignition" parent="CabFrame" instance=ExtResource("m5")]
+position = Vector3(-0.237, 0.495, 0.183)
+rotation = Vector3(-2.635447171, 0.000000000, 0)
+
+[node name="Direction" parent="CabFrame" instance=ExtResource("m6")]
+position = Vector3(0.41, 0.425, 0.2)
+
+[node name="ParkingBrake" parent="CabFrame" instance=ExtResource("m7")]
+position = Vector3(0.265, 0.151, -0.286)
+
+[node name="Instrument" parent="CabFrame" instance=ExtResource("m8")]
+position = Vector3(0.277, 0.565, 0.309)
+rotation = Vector3(-2.705260341, 0.000000000, 0)
+
+[node name="LiftLever" parent="CabFrame" instance=ExtResource("m9")]
+position = Vector3(-0.379, 0.523, 0.096)
+
+[node name="TiltLever" parent="CabFrame" instance=ExtResource("m10")]
+position = Vector3(-0.379, 0.523, -0.03)
+
+[node name="SideShiftLever" parent="CabFrame" instance=ExtResource("m11")]
+position = Vector3(-0.379, 0.523, -0.155)
+visible = false
+
+[node name="SteeringWheel" parent="CabFrame" instance=ExtResource("m1")]
+position = Vector3(0, 0.47281696698789033, 0.157668165645879)
+rotation = Vector3(-2.408554368, 0.000000000, 0)
+
+[node name="FrontAxle" parent="." instance=ExtResource("m17")]
+position = Vector3(0, 0.38, 0)
+
+[node name="RearAxle" parent="." instance=ExtResource("m18")]
+position = Vector3(0, 0.286, -1.55)
+
+[node name="HeadlampL" parent="." instance=ExtResource("m29")]
+position = Vector3(0.6, 0.956, 0.295)
+
+[node name="TailLampL" parent="Counterweight" instance=ExtResource("m30")]
+position = Vector3(0.414, 0.215, -0.542)
+rotation = Vector3(0.000000000, 3.141592654, 0)
+
+[node name="FrontWheelL" parent="FrontAxle" instance=ExtResource("m19")]
+position = Vector3(0.62, 0, 0)
+
+[node name="WheelContact_FL" parent="FrontAxle/FrontWheelL" type="Marker3D"]
+position = Vector3(0, -0.38, 0)
+
+[node name="SteerL" parent="RearAxle" type="Node3D"]
+position = Vector3(0.493, 0, 0)
+
+[node name="RearWheelL" parent="RearAxle/SteerL" instance=ExtResource("m20")]
+position = Vector3(0.113, 0, 0)
+
+[node name="TiltCylinderL" parent="." instance=ExtResource("m26")]
+position = Vector3(0.414, 0.865, 0.105)
+rotation = Vector3(-0.811940589, 0.000000000, 0)
+
+[node name="HeadlampR" parent="." instance=ExtResource("m29")]
+position = Vector3(-0.6, 0.956, 0.295)
+
+[node name="TailLampR" parent="Counterweight" instance=ExtResource("m30")]
+position = Vector3(-0.414, 0.215, -0.542)
+rotation = Vector3(0.000000000, 3.141592654, 0)
+
+[node name="FrontWheelR" parent="FrontAxle" instance=ExtResource("m19")]
+position = Vector3(-0.62, 0, 0)
+rotation = Vector3(0.000000000, 3.141592654, 0)
+
+[node name="WheelContact_FR" parent="FrontAxle/FrontWheelR" type="Marker3D"]
+position = Vector3(0, -0.38, 0)
+
+[node name="SteerR" parent="RearAxle" type="Node3D"]
+position = Vector3(-0.493, 0, 0)
+
+[node name="RearWheelR" parent="RearAxle/SteerR" instance=ExtResource("m20")]
+position = Vector3(-0.113, 0, 0)
+rotation = Vector3(0.000000000, 3.141592654, 0)
+
+[node name="TiltCylinderR" parent="." instance=ExtResource("m26")]
+position = Vector3(-0.414, 0.865, 0.105)
+rotation = Vector3(-0.811940589, 0.000000000, 0)
+
+[node name="OuterMast" parent="." instance=ExtResource("m21")]
+position = Vector3(0, 0.265, 0.41)
+
+[node name="InnerMast" parent="OuterMast" instance=ExtResource("m22")]
+position = Vector3(0, 0, 0)
+
+[node name="LiftCylinder" parent="OuterMast" instance=ExtResource("m25")]
+position = Vector3(0, 0.186, -0.132)
+rotation = Vector3(-1.570796327, 0.000000000, 0)
+
+[node name="Chain" parent="OuterMast/InnerMast" instance=ExtResource("m27")]
+position = Vector3(0, 1.597, 0.136)
+
+[node name="Carriage" parent="OuterMast/InnerMast" instance=ExtResource("m23")]
+position = Vector3(0, 0.041, 0.152)
+
+[node name="SideShift" parent="OuterMast/InnerMast/Carriage" instance=ExtResource("m28")]
+position = Vector3(0, 0, 0.039)
+visible = false
+
+[node name="ForkMount" parent="OuterMast/InnerMast/Carriage" type="Node3D"]
+position = Vector3(0, 0.344, 0.04)
+
+[node name="ForkL" parent="OuterMast/InnerMast/Carriage/ForkMount" instance=ExtResource("m24")]
+position = Vector3(0.295, 0, 0)
+
+[node name="ForkR" parent="OuterMast/InnerMast/Carriage/ForkMount" instance=ExtResource("m24")]
+position = Vector3(-0.295, 0, 0)
+
+[node name="DriverView" parent="." type="Marker3D"]
+position = Vector3(0, 1.476, -0.846)
+rotation = Vector3(-0.122173048, 3.141592654, 0)
+
+[node name="CenterOfMassHint" parent="." type="Marker3D"]
+position = Vector3(0, 0.55, -0.95)
+
+[node name="Col_Chassis" type="Marker3D" parent="."]
+position = Vector3(0, 0.55, -0.57)
+gizmo_extents = 0.08
+
+[node name="Col_Counterweight" type="Marker3D" parent="."]
+position = Vector3(0, 0.73, -1.72)
+gizmo_extents = 0.08
+
+[node name="Col_Cab" type="Marker3D" parent="."]
+position = Vector3(0, 1.379, -0.58)
+gizmo_extents = 0.08
+
+[node name="Col_Mast" type="Marker3D" parent="OuterMast"]
+position = Vector3(0, 0.945, 0.005)
+gizmo_extents = 0.08
+
+[node name="Col_Carriage" type="Marker3D" parent="OuterMast/InnerMast/Carriage"]
+position = Vector3(0, 0.19, -0.035)
+gizmo_extents = 0.08
+
+[node name="Col_Fork_L" type="Marker3D" parent="OuterMast/InnerMast/Carriage/ForkMount/ForkL"]
+position = Vector3(0, -0.608, 0.501)
+gizmo_extents = 0.08
+
+[node name="Col_Fork_L_Shank" type="Marker3D" parent="OuterMast/InnerMast/Carriage/ForkMount/ForkL"]
+position = Vector3(0, -0.29, 0.027)
+gizmo_extents = 0.08
+
+[node name="Col_Fork_R" type="Marker3D" parent="OuterMast/InnerMast/Carriage/ForkMount/ForkR"]
+position = Vector3(0, -0.608, 0.501)
+gizmo_extents = 0.08
+
+[node name="Col_Fork_R_Shank" type="Marker3D" parent="OuterMast/InnerMast/Carriage/ForkMount/ForkR"]
+position = Vector3(0, -0.29, 0.027)
+gizmo_extents = 0.08

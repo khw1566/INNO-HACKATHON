@@ -3,6 +3,7 @@ extends SceneTree
 ## godot --headless --path game --script res://tools/a0_build_main.gd
 
 const OUT := "res://scenes/main.tscn"
+const MAP := "res://scenes/factory_map.tscn"
 const PLACEHOLDER := "res://assets/forklift_placeholder/forklift_placeholder.tscn"
 
 var scene_root: Node3D
@@ -27,26 +28,12 @@ func _initialize() -> void:
 
 
 func build() -> void:
-	# World: G0 임시 바닥 60 x 60 m (레이어 1 World Static + 7 Drive Surface). A1 맵이 이 자리를 대체한다.
+	# World: A1 공장 맵 인스턴스(맵이 _ready에서 지형·마커를 만든다). Sun/WorldEnvironment는 메인이 소유.
 	var world := add(scene_root, Node3D.new(), "World") as Node3D
-	var floor_body := add(world, StaticBody3D.new(), "TempFloor") as StaticBody3D
-	floor_body.collision_layer = Contracts.LAYER_WORLD | Contracts.LAYER_DRIVE
-	floor_body.collision_mask = 0
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(60, 0.2, 60)
-	var col := add(floor_body, CollisionShape3D.new(), "Collision") as CollisionShape3D
-	col.shape = shape
-	col.position.y = -0.1
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(60, 60)
-	var pm := StandardMaterial3D.new()
-	pm.albedo_color = Color("#8d8f88")
-	pm.roughness = 0.95
-	plane.material = pm
-	var floor_mesh := add(floor_body, MeshInstance3D.new(), "Mesh") as MeshInstance3D
-	floor_mesh.mesh = plane
-	var spawn_root := add(world, Node3D.new(), "Markers") as Node3D
-	(add(spawn_root, Marker3D.new(), "PlayerSpawn") as Marker3D).position = Vector3.ZERO
+	var map := (load(MAP) as PackedScene).instantiate()
+	map.name = "FactoryMap"
+	world.add_child(map)
+	map.owner = scene_root
 
 	# Forklift: A2 forklift_vehicle.tscn 자리. G0는 얼린 RigidBody + 플레이스홀더 Visual.
 	var body := add(scene_root, RigidBody3D.new(), "Forklift") as RigidBody3D

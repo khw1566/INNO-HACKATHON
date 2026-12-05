@@ -101,11 +101,11 @@ func build() -> void:
 	for sx in [1.0, -1.0]:
 		box(inner, "Rail" + ("L" if sx > 0 else "R"), Vector3(0.07, 1.90, 0.08), Vector3(0.28 * sx, 0.97, 0.07), MAST)
 	box(inner, "Crossbar", Vector3(0.62, 0.07, 0.07), Vector3(0, 1.88, 0.07), MAST)
-	# Carriage 원점 = 포크 수평부 아랫면 기준. lift 0일 때 지면 위 약 0.09 m.
+	# Carriage 원점 = 포크 수평부 아랫면 기준.
 	var carriage := node(inner, "Carriage", Vector3(0, 0.041, 0))
 	var mount_node := node(carriage, "ForkMount", Vector3.ZERO)
-	# OuterMast 하단을 지면 근처로: 힌지(0.35) 아래로 0.30 내린다.
-	outer.position = Vector3(0, -0.30, 0)
+	# OuterMast 하단을 지면으로: 힌지(0.35) 아래로 0.35 내린다. lift 0 블레이드 하단 0.041 m(팔레트 포켓 0.04~0.09 m).
+	outer.position = Vector3(0, -0.35, 0)
 	box(carriage, "Plate", Vector3(0.90, 0.45, 0.08), Vector3(0, 0.225, 0.13), MAST)
 	for side in ["L", "R"]:
 		var sx := 1.0 if side == "L" else -1.0

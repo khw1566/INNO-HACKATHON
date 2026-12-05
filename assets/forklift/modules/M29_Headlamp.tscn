@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="PackedScene" path="../meshes/M29_Headlamp.glb" id="1"]
+[node name="M29_Headlamp" type="Node3D"]
+[node name="Visual" parent="." instance=ExtResource("1")]

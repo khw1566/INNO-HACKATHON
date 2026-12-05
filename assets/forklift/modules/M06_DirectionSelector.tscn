@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="PackedScene" path="../meshes/M06_DirectionSelector.glb" id="1"]
+[node name="M06_DirectionSelector" type="Node3D" groups=["cockpit_detail"]]
+[node name="Visual" parent="." instance=ExtResource("1")]

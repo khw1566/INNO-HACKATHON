@@ -195,219 +195,219 @@ size = Vector3(0.1, 0.05, 1.02)
 material = SubResource("StandardMaterial3D_q2ekn")
 size = Vector3(0.9, 0.45, 0.08)
 
-[node name="ForkliftPlaceholder" type="Node3D" unique_id=1311793150]
+[node name="ForkliftPlaceholder" type="Node3D" unique_id=1426798005]
 script = ExtResource("1_2r06n")
 
-[node name="Chassis" type="MeshInstance3D" parent="." unique_id=1561765053]
+[node name="Chassis" type="MeshInstance3D" parent="." unique_id=395259901]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, -0.75)
 mesh = SubResource("BoxMesh_ou301")
 
-[node name="Counterweight" type="MeshInstance3D" parent="." unique_id=1107227730]
+[node name="Counterweight" type="MeshInstance3D" parent="." unique_id=679957984]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, -1.75)
 mesh = SubResource("BoxMesh_oadtu")
 
-[node name="TailLampL" type="MeshInstance3D" parent="Counterweight" unique_id=987711398]
+[node name="TailLampL" type="MeshInstance3D" parent="Counterweight" unique_id=2033129822]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.42, 0.18, -0.235)
 mesh = SubResource("BoxMesh_me8or")
 surface_material_override/0 = SubResource("StandardMaterial3D_sjmj2")
 
-[node name="TailLampR" type="MeshInstance3D" parent="Counterweight" unique_id=1614572320]
+[node name="TailLampR" type="MeshInstance3D" parent="Counterweight" unique_id=1304085980]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 0.18, -0.235)
 mesh = SubResource("BoxMesh_ev18d")
 surface_material_override/0 = SubResource("StandardMaterial3D_banvc")
 
-[node name="ExhaustOutlet" type="Marker3D" parent="." unique_id=1089913899]
+[node name="ExhaustOutlet" type="Marker3D" parent="." unique_id=1622230152]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4, 1.05, -1.9)
 
-[node name="CabFrame" type="Node3D" parent="." unique_id=2107471740]
+[node name="CabFrame" type="Node3D" parent="." unique_id=1959233836]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, -0.7)
 
-[node name="Pillar_RB" type="MeshInstance3D" parent="CabFrame" unique_id=96355217]
+[node name="Pillar_RB" type="MeshInstance3D" parent="CabFrame" unique_id=886494960]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.47, 0.6, -0.52)
 mesh = SubResource("BoxMesh_jklpa")
 
-[node name="Pillar_RF" type="MeshInstance3D" parent="CabFrame" unique_id=513446339]
+[node name="Pillar_RF" type="MeshInstance3D" parent="CabFrame" unique_id=1223512225]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.47, 0.6, 0.52)
 mesh = SubResource("BoxMesh_30lyt")
 
-[node name="Pillar_LB" type="MeshInstance3D" parent="CabFrame" unique_id=2124551105]
+[node name="Pillar_LB" type="MeshInstance3D" parent="CabFrame" unique_id=956274521]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.47, 0.6, -0.52)
 mesh = SubResource("BoxMesh_47jcp")
 
-[node name="Pillar_LF" type="MeshInstance3D" parent="CabFrame" unique_id=859878762]
+[node name="Pillar_LF" type="MeshInstance3D" parent="CabFrame" unique_id=368833657]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.47, 0.6, 0.52)
 mesh = SubResource("BoxMesh_d84en")
 
-[node name="Roof" type="MeshInstance3D" parent="CabFrame" unique_id=325983971]
+[node name="Roof" type="MeshInstance3D" parent="CabFrame" unique_id=1337069940]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
 mesh = SubResource("BoxMesh_gn5x7")
 
-[node name="Seat" type="MeshInstance3D" parent="CabFrame" unique_id=1579345403]
+[node name="Seat" type="MeshInstance3D" parent="CabFrame" unique_id=1688106457]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, -0.2)
 mesh = SubResource("BoxMesh_wq4no")
 
-[node name="HeadlampMount_L" type="Marker3D" parent="CabFrame" unique_id=344858919]
+[node name="HeadlampMount_L" type="Marker3D" parent="CabFrame" unique_id=467049285]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.42, 1.12, 0.56)
 
-[node name="Lens" type="MeshInstance3D" parent="CabFrame/HeadlampMount_L" unique_id=357066752]
+[node name="Lens" type="MeshInstance3D" parent="CabFrame/HeadlampMount_L" unique_id=354586379]
 mesh = SubResource("BoxMesh_m7mwh")
 
-[node name="Beam" type="SpotLight3D" parent="CabFrame/HeadlampMount_L" unique_id=1584205610]
+[node name="Beam" type="SpotLight3D" parent="CabFrame/HeadlampMount_L" unique_id=213763140]
 transform = Transform3D(-1, -1.5180806e-08, -8.609462e-08, 0, 0.9848077, -0.17364818, 8.742278e-08, -0.17364818, -0.9848077, 0, 0, 0)
 light_color = Color(1, 0.87, 0.63, 1)
 light_energy = 0.0
 spot_range = 9.0
 spot_angle = 35.0
 
-[node name="HeadlampMount_R" type="Marker3D" parent="CabFrame" unique_id=1245334332]
+[node name="HeadlampMount_R" type="Marker3D" parent="CabFrame" unique_id=1967424708]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 1.12, 0.56)
 
-[node name="Lens" type="MeshInstance3D" parent="CabFrame/HeadlampMount_R" unique_id=1849440685]
+[node name="Lens" type="MeshInstance3D" parent="CabFrame/HeadlampMount_R" unique_id=460735548]
 mesh = SubResource("BoxMesh_dd0mk")
 
-[node name="Beam" type="SpotLight3D" parent="CabFrame/HeadlampMount_R" unique_id=1258540696]
+[node name="Beam" type="SpotLight3D" parent="CabFrame/HeadlampMount_R" unique_id=776851120]
 transform = Transform3D(-1, -1.5180806e-08, -8.609462e-08, 0, 0.9848077, -0.17364818, 8.742278e-08, -0.17364818, -0.9848077, 0, 0, 0)
 light_color = Color(1, 0.87, 0.63, 1)
 light_energy = 0.0
 spot_range = 9.0
 spot_angle = 35.0
 
-[node name="BeaconMount" type="Marker3D" parent="CabFrame" unique_id=217159048]
+[node name="BeaconMount" type="Marker3D" parent="CabFrame" unique_id=1580600670]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.27, -0.35)
 
-[node name="BeaconLens" type="MeshInstance3D" parent="CabFrame/BeaconMount" unique_id=951338406]
+[node name="BeaconLens" type="MeshInstance3D" parent="CabFrame/BeaconMount" unique_id=844512419]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.04, 0)
 mesh = SubResource("CylinderMesh_dgs33")
 
-[node name="Beacon" type="OmniLight3D" parent="CabFrame/BeaconMount" unique_id=2060423525]
+[node name="Beacon" type="OmniLight3D" parent="CabFrame/BeaconMount" unique_id=1723354113]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0)
 light_color = Color(1, 0.55, 0.12, 1)
 light_energy = 0.0
 omni_range = 4.0
 
-[node name="EyePoint" type="Marker3D" parent="." unique_id=583038622]
+[node name="EyePoint" type="Marker3D" parent="." unique_id=9840705]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.95, -0.85)
 
-[node name="FrontWheelL" type="Node3D" parent="." unique_id=1588925685]
+[node name="FrontWheelL" type="Node3D" parent="." unique_id=110090844]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.66, 0.38, 0)
 
-[node name="WheelSpin" type="Node3D" parent="FrontWheelL" unique_id=410480910]
+[node name="WheelSpin" type="Node3D" parent="FrontWheelL" unique_id=2092197061]
 
-[node name="Tyre" type="MeshInstance3D" parent="FrontWheelL/WheelSpin" unique_id=511651793]
+[node name="Tyre" type="MeshInstance3D" parent="FrontWheelL/WheelSpin" unique_id=2059978477]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 mesh = SubResource("CylinderMesh_4t7cy")
 
-[node name="Mark" type="MeshInstance3D" parent="FrontWheelL/WheelSpin" unique_id=1353103354]
+[node name="Mark" type="MeshInstance3D" parent="FrontWheelL/WheelSpin" unique_id=1375098546]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
 mesh = SubResource("BoxMesh_0axtd")
 
-[node name="RearWheelL" type="Node3D" parent="." unique_id=295489776]
+[node name="RearWheelL" type="Node3D" parent="." unique_id=1293509773]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.49, 0.29, -1.55)
 
-[node name="WheelSpin" type="Node3D" parent="RearWheelL" unique_id=568067563]
+[node name="WheelSpin" type="Node3D" parent="RearWheelL" unique_id=96785002]
 
-[node name="Tyre" type="MeshInstance3D" parent="RearWheelL/WheelSpin" unique_id=134307567]
+[node name="Tyre" type="MeshInstance3D" parent="RearWheelL/WheelSpin" unique_id=553050792]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 mesh = SubResource("CylinderMesh_3cjqy")
 
-[node name="Mark" type="MeshInstance3D" parent="RearWheelL/WheelSpin" unique_id=1502852990]
+[node name="Mark" type="MeshInstance3D" parent="RearWheelL/WheelSpin" unique_id=611995047]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0)
 mesh = SubResource("BoxMesh_d7360")
 
-[node name="FrontWheelR" type="Node3D" parent="." unique_id=165213077]
+[node name="FrontWheelR" type="Node3D" parent="." unique_id=1034770092]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.66, 0.38, 0)
 
-[node name="WheelSpin" type="Node3D" parent="FrontWheelR" unique_id=621796483]
+[node name="WheelSpin" type="Node3D" parent="FrontWheelR" unique_id=606248713]
 
-[node name="Tyre" type="MeshInstance3D" parent="FrontWheelR/WheelSpin" unique_id=1114921085]
+[node name="Tyre" type="MeshInstance3D" parent="FrontWheelR/WheelSpin" unique_id=1817451899]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 mesh = SubResource("CylinderMesh_hhxnx")
 
-[node name="Mark" type="MeshInstance3D" parent="FrontWheelR/WheelSpin" unique_id=2124157996]
+[node name="Mark" type="MeshInstance3D" parent="FrontWheelR/WheelSpin" unique_id=677685561]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
 mesh = SubResource("BoxMesh_na8ek")
 
-[node name="RearWheelR" type="Node3D" parent="." unique_id=1498482206]
+[node name="RearWheelR" type="Node3D" parent="." unique_id=1655222835]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.49, 0.29, -1.55)
 
-[node name="WheelSpin" type="Node3D" parent="RearWheelR" unique_id=1587498158]
+[node name="WheelSpin" type="Node3D" parent="RearWheelR" unique_id=488032315]
 
-[node name="Tyre" type="MeshInstance3D" parent="RearWheelR/WheelSpin" unique_id=817434469]
+[node name="Tyre" type="MeshInstance3D" parent="RearWheelR/WheelSpin" unique_id=617765160]
 transform = Transform3D(-4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0, 1, 0, 0, 0)
 mesh = SubResource("CylinderMesh_veq3w")
 
-[node name="Mark" type="MeshInstance3D" parent="RearWheelR/WheelSpin" unique_id=1427583935]
+[node name="Mark" type="MeshInstance3D" parent="RearWheelR/WheelSpin" unique_id=1114186551]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0)
 mesh = SubResource("BoxMesh_1wg2h")
 
-[node name="MastHinge" type="Marker3D" parent="." unique_id=909768431]
+[node name="MastHinge" type="Marker3D" parent="." unique_id=1690071800]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0.3)
 
-[node name="OuterMast" type="Node3D" parent="MastHinge" unique_id=1639484012]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
+[node name="OuterMast" type="Node3D" parent="MastHinge" unique_id=1830792011]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.35, 0)
 
-[node name="RailL" type="MeshInstance3D" parent="MastHinge/OuterMast" unique_id=175422711]
+[node name="RailL" type="MeshInstance3D" parent="MastHinge/OuterMast" unique_id=1751770499]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 1, 0)
 mesh = SubResource("BoxMesh_od04y")
 
-[node name="RailR" type="MeshInstance3D" parent="MastHinge/OuterMast" unique_id=430175391]
+[node name="RailR" type="MeshInstance3D" parent="MastHinge/OuterMast" unique_id=1987583760]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.35, 1, 0)
 mesh = SubResource("BoxMesh_6a1c2")
 
-[node name="Crossbar" type="MeshInstance3D" parent="MastHinge/OuterMast" unique_id=1062293247]
+[node name="Crossbar" type="MeshInstance3D" parent="MastHinge/OuterMast" unique_id=31668027]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.96, 0)
 mesh = SubResource("BoxMesh_4lokc")
 
-[node name="InnerMast" type="Node3D" parent="MastHinge/OuterMast" unique_id=2042926971]
+[node name="InnerMast" type="Node3D" parent="MastHinge/OuterMast" unique_id=859826397]
 
-[node name="RailL" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast" unique_id=2003315886]
+[node name="RailL" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast" unique_id=1944125669]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.28, 0.97, 0.07)
 mesh = SubResource("BoxMesh_836ql")
 
-[node name="RailR" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast" unique_id=954178769]
+[node name="RailR" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast" unique_id=1478607209]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.28, 0.97, 0.07)
 mesh = SubResource("BoxMesh_o16u8")
 
-[node name="Crossbar" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast" unique_id=1560513766]
+[node name="Crossbar" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast" unique_id=1194653753]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.88, 0.07)
 mesh = SubResource("BoxMesh_enpyd")
 
-[node name="Carriage" type="Node3D" parent="MastHinge/OuterMast/InnerMast" unique_id=1112501122]
+[node name="Carriage" type="Node3D" parent="MastHinge/OuterMast/InnerMast" unique_id=1472527770]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.041, 0)
 
-[node name="ForkMount" type="Node3D" parent="MastHinge/OuterMast/InnerMast/Carriage" unique_id=1730130228]
+[node name="ForkMount" type="Node3D" parent="MastHinge/OuterMast/InnerMast/Carriage" unique_id=688756616]
 
-[node name="ForkTineL" type="Node3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount" unique_id=639619047]
+[node name="ForkTineL" type="Node3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount" unique_id=235822809]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 0, 0.17)
 
-[node name="Shank" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineL" unique_id=1044024609]
+[node name="Shank" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineL" unique_id=807327778]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.225, 0.025)
 mesh = SubResource("BoxMesh_d13nf")
 
-[node name="Blade" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineL" unique_id=1578079590]
+[node name="Blade" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineL" unique_id=159080174]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0.51)
 mesh = SubResource("BoxMesh_d51nm")
 
-[node name="ForkTip" type="Marker3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineL" unique_id=1894787892]
+[node name="ForkTip" type="Marker3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineL" unique_id=1212313407]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 1.02)
 
-[node name="ForkTineR" type="Node3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount" unique_id=1174221639]
+[node name="ForkTineR" type="Node3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount" unique_id=1746369736]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3, 0, 0.17)
 
-[node name="Shank" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineR" unique_id=1868113126]
+[node name="Shank" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineR" unique_id=58169079]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.225, 0.025)
 mesh = SubResource("BoxMesh_75yhc")
 
-[node name="Blade" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineR" unique_id=1546703226]
+[node name="Blade" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage/ForkMount/ForkTineR" unique_id=268435442]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0.51)
 mesh = SubResource("BoxMesh_01pdw")
 
-[node name="Plate" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage" unique_id=1346027384]
+[node name="Plate" type="MeshInstance3D" parent="MastHinge/OuterMast/InnerMast/Carriage" unique_id=202938079]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.225, 0.13)
 mesh = SubResource("BoxMesh_chx80")
 
-[node name="ForkHook_L" type="Marker3D" parent="MastHinge/OuterMast/InnerMast/Carriage" unique_id=370183960]
+[node name="ForkHook_L" type="Marker3D" parent="MastHinge/OuterMast/InnerMast/Carriage" unique_id=1542039921]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 0.4, 0.17)
 
-[node name="ForkHook_R" type="Marker3D" parent="MastHinge/OuterMast/InnerMast/Carriage" unique_id=1783926698]
+[node name="ForkHook_R" type="Marker3D" parent="MastHinge/OuterMast/InnerMast/Carriage" unique_id=1956423368]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3, 0.4, 0.17)

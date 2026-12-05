@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="PackedScene" path="../meshes/M16_CabGlazing.glb" id="1"]
+[node name="M16_CabGlazing" type="Node3D"]
+[node name="Visual" parent="." instance=ExtResource("1")]
