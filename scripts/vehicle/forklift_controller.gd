@@ -15,10 +15,17 @@ const WheelModelScript := preload("res://scripts/vehicle/wheel_model.gd")
 const Markers := preload("res://scripts/vehicle/vehicle_markers.gd")
 const Sounds := preload("res://scripts/vehicle/vehicle_sounds.gd")
 const CockpitPickerScript := preload("res://scripts/input/cockpit_picker.gd")
+const CargoStabilityScript := preload("res://scripts/vehicle/cargo_stability.gd")
+const ParkingWatchScript := preload("res://scripts/vehicle/parking_watch.gd")
+const MastProbeScript := preload("res://scripts/vehicle/mast_probe.gd")
+const MAST_TOP_SENSOR_SIZE := Vector3(0.76, 0.12, 0.20)
 
 ## 전도 동작과 쓰러진 자세 표시가 끝나면 한 번 발신.
 signal tip_locked
 signal state_updated(state)
+## 마스트 최상단 감지 영역이 시설물(LAYER_WORLD·LAYER_BUILDING)에 닿았다(A7 E01용).
+## info = {pos: 접촉 시점 마스트 상단(월드), height: 지면 기준 높이, lift, speed_kmh}.
+signal mast_top_contact(other: Node, info: Dictionary)
 
 @export var entity_id := "forklift_player"
 @export var visual_scene: PackedScene
@@ -76,6 +83,11 @@ var _prox_timer := 0.0
 var _prox_armed := {}  # instance_id -> bool
 var _time := 0.0
 var _sounds: Node
+## A7 신규 사고 이벤트(E03·E04 화물 이탈, E05 하차 후 밀림, 마스트 상단 위치).
+var cargo_stability: CargoStabilityScript
+var parking_watch: ParkingWatchScript
+var mast_probe := MastProbeScript.new()
+var mast_top_sensor: Area3D
 
 
 func _ready() -> void:
@@ -112,6 +124,7 @@ func _ready() -> void:
 	if not GameConfig.difficulty_changed.is_connected(_on_difficulty_changed):
 		GameConfig.difficulty_changed.connect(_on_difficulty_changed)
 	_pose_visual(0.0)
+	_setup_accident_parts()
 
 
 ## main이 설정한 스폰을 물리 서버에도 반영한다.
@@ -273,6 +286,65 @@ func get_state() -> Contracts.VehicleState:
 	return state
 
 
+## 운전자 하차(E05). 하차 순간의 주차 브레이크·방향·키 상태가 고정되고 액셀·브레이크·유압은 0이 된다.
+## 주차 브레이크 없이 경사에서 내리면 차량이 밀리고 hazard_started(vehicle_rollaway)가 발생한다.
+func exit_vehicle() -> void:
+	if parking_watch.exited:
+		return
+	parking_watch.on_exit(last_input)
+	seated = false
+
+
+## 재탑승. 고정 입력을 풀고 키보드 입력(InputRouter)이 하차 순간 주차 상태에서 이어지게 한다.
+func enter_vehicle() -> void:
+	if not parking_watch.exited:
+		return
+	input_router.parking_brake = parking_watch.locked_input.parking_brake
+	parking_watch.on_enter()
+	seated = true
+
+
+func is_exited() -> bool:
+	return parking_watch.exited
+
+
+## 차량 자세·틸트·리프트가 반영된 마스트 최상단 중심(월드). E01·E06 공통 위치.
+func mast_top_global() -> Vector3:
+	return mast_probe.top()
+
+
+## 마스트 최상단 좌·우 모서리(월드).
+func mast_top_corners() -> PackedVector3Array:
+	return mast_probe.corners()
+
+
+## E01 mast_top_probe.gd 계약: {point: 상단 중심, half_width, points: 좌·우 상단 모서리}.
+func get_mast_top() -> Dictionary:
+	var corners := mast_probe.corners()
+	var half_width := corners[0].distance_to(corners[1]) * 0.5 if corners.size() == 2 else 0.36
+	return {"point": mast_probe.top(), "half_width": half_width, "points": Array(corners)}
+
+
+## 마스트 상단과 들고 있는 화물 상단 중 높은 점(월드). 출입문·전선 높이 판정용.
+func overhead_top_global() -> Vector3:
+	var top := mast_probe.top()
+	if load_model.is_attached():
+		var pallet := load_model.attached
+		var load_top := pallet.global_transform * Vector3(0, float(pallet.get_meta("top_height", 0.0)), 0)
+		if load_top.y > top.y:
+			return load_top
+	return top
+
+
+## 리플레이·판정 기록용 요약.
+func mast_top_info() -> Dictionary:
+	var top := mast_top_global()
+	var overhead := overhead_top_global()
+	return {"mast_top": [top.x, top.y, top.z], "mast_top_height": top.y - global_position.y,
+		"overhead_top": [overhead.x, overhead.y, overhead.z], "overhead_height": overhead.y - global_position.y,
+		"lift": state.lift, "tilt": state.tilt}
+
+
 ## A5 재시뮬레이션 재생: null이면 키보드 입력으로 돌아간다.
 func set_input_override(input: Contracts.InputState) -> void:
 	_override = input
@@ -323,6 +395,10 @@ func reset_to(xf: Transform3D) -> void:
 	_sounds.stop_engine()
 	_pose_visual(0.0)
 	_sync_fork_body()
+	cargo_stability.reset()
+	if parking_watch.exited:
+		seated = true
+	parking_watch.reset()
 
 
 ## A5 스냅샷 재생: 물리를 멈추고 변환·리그 자세만 적용. d = 리플레이 snapshot의 forklift 객체
@@ -375,6 +451,8 @@ func _physics_process(dt: float) -> void:
 	var input: Contracts.InputState = _override.duplicate_state() if _override != null else input_router.sample(dt)
 	if input_filter.is_valid():
 		input_filter.call(input)
+	if parking_watch.exited:
+		input = parking_watch.locked_input.duplicate_state()
 	last_input = input
 	var speed_kmh := _forward_speed() * 3.6
 	# 2. 인터록
@@ -392,6 +470,9 @@ func _physics_process(dt: float) -> void:
 		_fork_impact_pending = false
 		load_model.drop_fell("impact")
 	load_model.update(dt, hydraulics.lift_velocity, hydraulics.tilt, fork_height, _forward_speed())
+	if not tipped:
+		cargo_stability.update(dt, tip_model.accel_local, fork_height, wheels.grounded_count, wheels.ground_normal)
+	_sync_mast_sensor()
 	# 6. 바퀴
 	var drive := 0.0
 	var brake := input.service_brake
@@ -426,6 +507,7 @@ func _physics_process(dt: float) -> void:
 	_pose_visual(dt)
 	_update_collision_cooldowns(dt)
 	_update_proximity(dt)
+	parking_watch.update(dt)
 	_sounds.update(state, tip_warning and str(GameConfig.get_param("tip_warning", "audio")) == "audio", dt)
 	state_updated.emit(state)
 	if tipped and not tip_lock:
@@ -636,6 +718,51 @@ func _sync_fork_body() -> void:
 		var impact_shape: CollisionShape3D = e[3]
 		if impact_shape:
 			impact_shape.transform = cs.transform
+
+
+# --- A7 사고 이벤트 부품 ---
+
+func _setup_accident_parts() -> void:
+	cargo_stability = _part("CargoStability", CargoStabilityScript) as CargoStabilityScript
+	cargo_stability.setup(self, load_model)
+	parking_watch = _part("ParkingWatch", ParkingWatchScript) as ParkingWatchScript
+	parking_watch.setup(self)
+	mast_probe.setup(visual)
+	mast_top_sensor = fork_body.get_node_or_null("MastTopSensor") as Area3D
+	if mast_top_sensor == null:
+		mast_top_sensor = Area3D.new()
+		mast_top_sensor.name = "MastTopSensor"
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = MAST_TOP_SENSOR_SIZE
+		cs.shape = box
+		mast_top_sensor.add_child(cs)
+		fork_body.add_child(mast_top_sensor)
+	mast_top_sensor.collision_layer = 0
+	mast_top_sensor.collision_mask = Contracts.LAYER_WORLD | Contracts.LAYER_BUILDING
+	mast_top_sensor.monitorable = false
+	if not mast_top_sensor.body_entered.is_connected(_on_mast_top_entered):
+		mast_top_sensor.body_entered.connect(_on_mast_top_entered)
+	_sync_mast_sensor()
+
+
+## 감지 상자 윗면 = 마스트 최상단. 차체 RID와 같은 위치의 fork_body 아래에서 로컬 변환으로 둔다.
+func _sync_mast_sensor() -> void:
+	if mast_top_sensor == null or not mast_probe.is_ready():
+		return
+	var c := mast_probe.corners()
+	var top := (c[0] + c[1]) * 0.5
+	var mast_basis := (mast_probe._inner as Node3D).global_basis.orthonormalized()
+	var center := top - mast_basis.y * MAST_TOP_SENSOR_SIZE.y * 0.5
+	mast_top_sensor.transform = global_transform.affine_inverse() * Transform3D(mast_basis, center)
+
+
+func _on_mast_top_entered(other: Node) -> void:
+	if other == self or other == fork_body:
+		return
+	var top := mast_top_global()
+	mast_top_contact.emit(other, {"other_id": _entity_id(other), "pos": [top.x, top.y, top.z],
+		"height": top.y - global_position.y, "lift": state.lift, "speed_kmh": state.speed_kmh})
 
 
 # --- 충돌·근접(A2-33~34) ---

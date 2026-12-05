@@ -23,6 +23,8 @@ var _prev_speed := 0.0
 var _released_on_support: Array[RigidBody3D] = []
 var last_insert := [0.0, 0.0]  # 디버그: 포크별 삽입 깊이
 var last_top_gap := 0.0  # 디버그: 포크 상면 − 포켓 상단
+## 다음 release() 한 번의 load_event에 덧붙일 필드(A7: event_id·target_id·사전 경고 등).
+var event_extra := {}
 
 
 func setup(vehicle: RigidBody3D, forks: CollisionObject3D, mount: Node3D, blade_shapes: Array[CollisionShape3D]) -> void:
@@ -150,6 +152,8 @@ func release(kind := "dropped", impulse := Vector3.ZERO, cause := "") -> void:
 	var payload := _payload(kind)
 	if not cause.is_empty():
 		payload["cause"] = cause
+	payload.merge(event_extra, true)
+	event_extra = {}
 	attached = null
 	pallet.freeze = false
 	pallet.remove_collision_exception_with(body)

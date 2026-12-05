@@ -8,6 +8,10 @@ const P := preload("res://scripts/vehicle/vehicle_params.gd")
 const BRAKE_GRIP := 25000.0  # N per m/s, 서비스 브레이크 정지 강성
 const ENGINE_BRAKE_GRIP := 6000.0
 const ROLL_GRIP := 4000.0
+## 주차 브레이크 정지 유지(A7 E05): 속도 비례 마찰만으로는 경사에서 천천히 밀리므로, 체결 위치를
+## 기준으로 접지면 방향 변위에 스프링 힘을 더한다(마찰 한계 안). 변위가 HOLD_SLIP을 넘으면 기준을 옮긴다.
+const PARK_HOLD_K := 200000.0  # N/m
+const PARK_HOLD_SLIP := 0.15  # m
 
 var ray_mask := Contracts.LAYER_WORLD | Contracts.LAYER_DRIVE
 var exclude: Array[RID] = []
@@ -18,6 +22,8 @@ var grounded_count := 0
 var front_speed := 0.0  # 전륜 평균 종방향 속도(m/s)
 var ground_normal := Vector3.UP
 var _h0 := {}  # 바퀴별 현재 적재 상태의 스프링 기준 높이
+var _park_anchor := Vector3.ZERO
+var _park_holding := false
 
 
 func _ready() -> void:
@@ -132,3 +138,21 @@ func apply_forces(body: RigidBody3D, drive_force: float, brake: float, parking: 
 	if front_n > 0:
 		front_speed /= front_n
 	ground_normal = normal_sum.normalized() if grounded_count > 0 else Vector3.UP
+	_park_hold(body, parking, grip_scale)
+
+
+func _park_hold(body: RigidBody3D, parking: bool, grip_scale: float) -> void:
+	if not parking or grounded_count < 3:
+		_park_holding = false
+		return
+	var load := 0.0
+	for n: String in contacts:
+		load += float(contacts[n].get("load", 0.0))
+	var offset := body.global_position - _park_anchor
+	offset -= ground_normal * offset.dot(ground_normal)
+	if not _park_holding or offset.length() > PARK_HOLD_SLIP:
+		_park_anchor = body.global_position
+		_park_holding = true
+		return
+	var force := (-offset * PARK_HOLD_K).limit_length(P.TIRE_MU * load * grip_scale)
+	body.apply_central_force(force)
