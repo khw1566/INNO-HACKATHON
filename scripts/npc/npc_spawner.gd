@@ -29,11 +29,18 @@ var _npcs: Dictionary = {}  # entity_id -> Pedestrian
 var _order: Array[String] = []
 var _counter := 0
 var _seed := 0
+## 역할별 GLB를 씬 준비 때 미리 읽어 둔다. 위험 이벤트가 처음 보는 역할을 등장시킬 때
+## 2~3 MB GLB를 물리 틱 안에서 디스크로 읽으며 140 ms 정지가 나던 문제(F1-3) 방지.
+var _model_cache: Array[Resource] = []
 
 
 func _ready() -> void:
 	add_to_group(GROUP_SPAWNER)
 	_scene = load(PEDESTRIAN_SCENE) as PackedScene
+	for role in ["worker", "guard", "visitor"]:
+		var path := "res://assets/npc/%s/npc_%s_walk.glb" % [role, role]
+		if ResourceLoader.exists(path):
+			_model_cache.append(load(path))
 
 
 func setup(_main: Node = null) -> void:
