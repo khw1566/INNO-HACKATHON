@@ -84,7 +84,9 @@ func _run() -> void:
 	shape.shape = box
 	wall.add_child(shape)
 	main.add_child(wall)
-	wall.global_position = pivot - vehicle.global_basis.z * 2.0
+	# 스폰 방향이 축 정렬이 아니므로 벽 면(로컬 XY)을 차량 진행 방향에 수직으로 돌린다.
+	var heading := vehicle.global_basis.z
+	wall.global_transform = Transform3D(Basis(Vector3.UP, atan2(heading.x, heading.z)), pivot - heading * 2.0)
 	await test.ticks(5)
 	test.check(camera.global_position.distance_to(pivot) < 2.2, "chase camera retracts in front of a wall")
 
