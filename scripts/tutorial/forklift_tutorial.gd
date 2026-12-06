@@ -580,10 +580,14 @@ func _physics_process(dt: float) -> void:
 			if stopped and st.parking_brake and st.load_attached and st.lift >= 0.09 and st.lift <= TRAVEL_LIFT:
 				carried_pose = truck.load_model.fork_mount.global_transform.affine_inverse() * cargo.global_transform
 				_enter(Step.DROP)
+			elif st.load_attached:
+				blocker_message = _pickup_blocker(st, stopped)
 			elif p.x > 34.0:
 				_pause("팔레트 정렬 위치를 지나쳤습니다. 포크를 낮추고 팔레트 정면으로 접근하세요.")
 			elif not st.load_attached and Vector2(cargo.position.x - 33.5, cargo.position.z).length() > 0.9:
 				_pause("팔레트가 적재 위치에서 밀려났습니다. 차량과 팔레트를 시작 위치로 돌립니다.")
+			else:
+				blocker_message = ""
 		Step.DROP:
 			_drop(st, p, speed, stopped)
 		Step.TIP:
@@ -600,6 +604,20 @@ func _physics_process(dt: float) -> void:
 func _on_truck_body_entered(body: Node) -> void:
 	if body is CollisionObject3D and (body.collision_layer & Contracts.LAYER_BUILDING) != 0:
 		hit_wall = true
+
+
+## 화물을 실었는데 다음 단계로 넘어가지 않을 때 빠진 조건을 하나씩 알려 준다.
+func _pickup_blocker(st: Contracts.VehicleState, stopped: bool) -> String:
+	if st.lift > TRAVEL_LIFT:
+		return "화물을 너무 높이 들었습니다(현재 %.2f m). F로 바닥에서 조금 뜬 주행 높이까지 내리세요." \
+			% hud.fork_height_above_ground(st)
+	if not stopped:
+		return "차량이 아직 움직이고 있습니다. S로 완전히 멈추세요."
+	if not st.parking_brake:
+		return "주차 브레이크가 풀려 있습니다. Space로 체결하세요."
+	if st.lift < 0.09:
+		return "화물이 아직 바닥에 닿아 있습니다. R로 조금만 들어 올리세요."
+	return ""
 
 
 func _update_unload(speed: float) -> void:
@@ -815,7 +833,7 @@ func _refresh_prompt() -> void:
 			Step.CRUSH:
 				message = "정차 상태에서 H로 작업자에게 알리세요. 작업자가 벗어난 뒤 F로 포크를 내리세요." if retry else "체험 · 포크 아래에 작업자가 있습니다. F로 내리기를 시도하세요."
 			Step.PICKUP:
-				message = "1단에서 낮은 포크를 팔레트 포켓에 맞춰 삽입하세요. 정지하고 주차 브레이크를 체결한 뒤 R로 화물을 조금 들어 올리세요."
+				message = "1단에서 낮은 포크를 팔레트 포켓에 맞춰 삽입하세요. S로 멈추고 Space로 주차 브레이크를 체결한 뒤, R로 화물이 바닥에서 살짝 뜰 만큼만 들어 올리세요. 너무 높이 들면 F로 내리세요."
 			Step.DROP:
 				message = "포크를 낮게 유지하세요. 4로 1단을 선택해 서행하고 정지선 전에 멈추세요." if retry else "체험 · 2단으로 직진해 5 km/h까지 가속한 뒤 W를 놓고 S를 깊게 밟으세요."
 			Step.TIP:
