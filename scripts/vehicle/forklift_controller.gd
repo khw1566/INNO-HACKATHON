@@ -20,6 +20,7 @@ const ParkingWatchScript := preload("res://scripts/vehicle/parking_watch.gd")
 const MastProbeScript := preload("res://scripts/vehicle/mast_probe.gd")
 const ForkWorldProxyScript := preload("res://scripts/vehicle/fork_world_proxy.gd")
 const CosmeticsScript := preload("res://scripts/vehicle/forklift_cosmetics.gd")
+const CargoSpillScript := preload("res://scripts/vehicle/cargo_spill.gd")
 const MAST_TOP_SENSOR_SIZE := Vector3(0.76, 0.12, 0.20)
 
 ## 전도 동작과 쓰러진 자세 표시가 끝나면 한 번 발신.
@@ -66,6 +67,7 @@ var fork_body: AnimatableBody3D
 var world_proxy = ForkWorldProxyScript.new()
 ## 차체 쏠림·마스트 출렁임·운반 화물 흔들림 연출(물리 무관).
 var cosmetics: Node
+var _tip_dust_done := false
 var proximity_sensor: Area3D
 var fork_sensor: Area3D
 
@@ -393,6 +395,7 @@ func reset_to(xf: Transform3D) -> void:
 	_tip_axis_local = Vector3.ZERO
 	_tip_rolling = false
 	_tip_demonstration = false
+	_tip_dust_done = false
 	_last_block_reason = ""
 	_fork_impact_pending = false
 	state = Contracts.VehicleState.new()
@@ -621,6 +624,9 @@ func _advance_rollover(dt: float) -> void:
 	var on_side := up_alignment <= cos(deg_to_rad(P.TIP_ROLL_RELEASE_DEG))
 	if _tip_demonstration and (up_alignment <= cos(deg_to_rad(24.0)) or timed_out):
 		load_model.drop_fell("tip_over", true)
+	if on_side and not _tip_dust_done:
+		_tip_dust_done = true
+		_tip_dust()
 	if on_side or timed_out:
 		_tip_rolling = false
 	elif up_alignment > cos(deg_to_rad(P.TIP_WHEEL_RELEASE_DEG)):
@@ -636,6 +642,18 @@ func _advance_rollover(dt: float) -> void:
 	if _tip_view_timer >= rollover_view_seconds:
 		tip_lock = true
 		tip_locked.emit()
+
+
+## 옆으로 넘어져 땅에 닿은 쪽(앞쪽 전도면 포크 쪽)에 먼지를 피운다.
+func _tip_dust() -> void:
+	var side := Vector3(0.0, 0.3, 1.6)  # 앞쪽 전도
+	if _tip_axis_local == Vector3.BACK:
+		side = Vector3(-0.75, 0.6, -0.4)
+	elif _tip_axis_local == Vector3.FORWARD:
+		side = Vector3(0.75, 0.6, -0.4)
+	var p := to_global(side)
+	p.y = minf(p.y, global_position.y + 0.3)
+	CargoSpillScript.DustBurst.spawn(get_parent(), p, 1.6 if not _tip_demonstration else 0.8)
 
 
 func _emit_interlock(input: Contracts.InputState, il: Dictionary) -> void:

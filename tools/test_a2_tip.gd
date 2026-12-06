@@ -57,6 +57,7 @@ func _turn(test, lift_height: float) -> void:
 			"tip event reports the load before release")
 		await test.ticks(420)
 		test.check(truck.tip_lock, "tip locks after the rollover viewing window")
+		test.check(pallet.has_meta("spilled"), "tipped load spills its drums")
 	bus.tip_over.disconnect(on_tip)
 
 

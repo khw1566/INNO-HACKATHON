@@ -7,6 +7,8 @@ extends Node
 const P := preload("res://scripts/vehicle/vehicle_params.gd")
 const SEARCH_RADIUS := 3.2
 const BLADE_SAMPLES := 9
+const SPILL_FALL_HEIGHT := 1.0  # m, 팔레트가 이 높이 이상에서 떨어지면 쏟아짐 감시
+const CargoSpill := preload("res://scripts/vehicle/cargo_spill.gd")
 
 signal load_changed(attached: bool)
 
@@ -191,8 +193,12 @@ func drop_fell(cause: String, inherit_rotation := false) -> void:
 	if inherit_rotation:
 		var offset := pallet.global_position - body.to_global(body.center_of_mass)
 		separation_velocity = body.angular_velocity.cross(offset)
+	var height := pallet.global_position.y - body.global_position.y
 	release("fell", separation_velocity * pallet.mass, cause)
 	pallet.set_meta("fell_cause", cause)
+	# 전도·높은 곳에서 떨어진 화물은 땅에 부딪히거나 크게 기울 때 쏟아진다(튜토리얼 시연 제외).
+	if not inherit_rotation and not cause.begins_with("tutorial") and (cause == "tip_over" or height >= SPILL_FALL_HEIGHT):
+		CargoSpill.arm(pallet, cause)
 
 
 ## 하중을 놓은 직후 서스펜션이 펴져도 포크가 팔레트를 다시 들어올리지 않게 한다.
