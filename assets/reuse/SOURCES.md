@@ -26,3 +26,9 @@ MX-22(Excavator-Simulation)에서 복사한 맵 소품. `.import`는 복사하�
 | props/nr01-tree-round.glb | Excavator-Simulation/asset-viewer/assets/nature-rustic-01/nr01-tree-round.glb |
 | props/nr01-pine-korean.glb | Excavator-Simulation/asset-viewer/assets/nature-rustic-01/nr01-pine-korean.glb |
 | props/nr01-shrub-cluster.glb | Excavator-Simulation/asset-viewer/assets/nature-rustic-01/nr01-shrub-cluster.glb |
+| harbor/A053-aggregate-gravel-pile.glb | Excavator-Simulation/site-prototype/assets/props/l2/A053-aggregate-gravel-pile.glb |
+| harbor/concrete-rubble.glb | Excavator-Simulation/asset-viewer/assets/yard/concrete-rubble.glb |
+| harbor/LX01-path-bollard-light.glb | Excavator-Simulation/site-prototype/assets/props/l2/LX01-path-bollard-light.glb |
+| harbor/U06-mini-truck.glb | Excavator-Simulation/site-prototype/assets/props/ura2/U06-mini-truck.glb |
+
+부두용 `harbor/` 모델은 GLB 원본을 그대로 복사했다. 각 파일의 SHA-256 일치와 Godot 4.7.2 로드를 확인했다. 부두 내 배치와 차량 동작은 별도 구현 항목이다.

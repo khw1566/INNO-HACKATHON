@@ -1,0 +1,24 @@
+[gd_resource type="Environment" format=3]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
+sky_top_color = Color(0.25, 0.45, 0.65, 1)
+sky_horizon_color = Color(0.66, 0.77, 0.86, 1)
+ground_horizon_color = Color(0.66, 0.77, 0.86, 1)
+ground_bottom_color = Color(0.36, 0.46, 0.53, 1)
+sun_angle_max = 12.0
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMaterial")
+
+[resource]
+resource_local_to_scene = true
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_energy = 0.52
+reflected_light_source = 2
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.61, 0.72, 0.80, 1)
+fog_density = 0.00043
+fog_sky_affect = 0.0

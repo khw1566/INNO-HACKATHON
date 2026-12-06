@@ -1,4 +1,38 @@
 {
+  "harbor_day": {
+    "title": "부두 하역장 · 주간 시프트",
+    "night": false,
+    "seed": 1601,
+    "duration_s": 540,
+    "events": [
+      {
+        "id": "harbor_day_crossing",
+        "type": "pedestrian_cross",
+        "trigger": {"kind": "zone_enter", "zone_id": "warehouse", "who": "forklift"},
+        "params": {"path_id": "p_guard_warehouse", "role": "worker", "lead_m": 7}
+      },
+      {
+        "id": "harbor_day_phone",
+        "type": "phone",
+        "trigger": {"kind": "load_picked", "count": 1, "delay_s": 10},
+        "params": {"ring_s": 12, "caller": "부두 현장팀"}
+      }
+    ]
+  },
+  "harbor_night": {
+    "title": "부두 하역장 · 야간 시프트",
+    "night": true,
+    "seed": 1602,
+    "duration_s": 540,
+    "events": [
+      {
+        "id": "harbor_night_crossing",
+        "type": "pedestrian_cross",
+        "trigger": {"kind": "zone_enter", "zone_id": "warehouse", "who": "forklift"},
+        "params": {"path_id": "p_guard_warehouse", "role": "worker", "lead_m": 7}
+      }
+    ]
+  },
   "day_shift_01": {
     "title": "주간 시프트 · 출고 준비",
     "night": false,

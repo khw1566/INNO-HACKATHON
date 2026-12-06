@@ -13,5 +13,19 @@
   "demo_short": {
     "layout": "default", "duration_s": 180,
     "orders": [{"from_zone": "warehouse", "to_zone": "truck_bay", "count": 2}]
+  },
+  "harbor_day": {
+    "layout": "harbor", "duration_s": 540,
+    "orders": [
+      {"from_zone": "loading_dock", "to_zone": "warehouse", "count": 1},
+      {"from_zone": "warehouse", "to_zone": "truck_bay", "count": 1}
+    ]
+  },
+  "harbor_night": {
+    "layout": "harbor", "duration_s": 540,
+    "orders": [
+      {"from_zone": "loading_dock", "to_zone": "warehouse", "count": 1},
+      {"from_zone": "warehouse", "to_zone": "truck_bay", "count": 1}
+    ]
   }
 }
