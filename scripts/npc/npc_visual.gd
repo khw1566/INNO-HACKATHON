@@ -11,6 +11,10 @@ const BOB_HZ := 2.0
 const SWAY_DEG := 3.0
 const FALL_S := 0.6
 const CROUCH_DROP := 0.55
+const STARTLE_HOP_S := 0.22
+const STARTLE_HOP_M := 0.07
+const WAVE_S := 2.5  # 비켜설 때 손 드는 시간
+const PoseModifier := preload("res://scripts/npc/npc_pose_modifier.gd")
 ## 대체 외형 색(역할별).
 const COLORS := {
 	"worker": {"shirt": Color("#7d8794"), "vest": Color("#ff7a1a"), "pants": Color("#2b3346"), "hat": Color("#ffd21f")},
@@ -32,6 +36,12 @@ var _fall_t := -1.0
 var _fall_axis := Vector3.RIGHT
 var _crouch := false
 var _state := "IDLE"
+var _state_t := 0.0
+var _prev_pos := Vector3.ZERO
+var _mod: Node  # npc_pose_modifier.gd(뼈대 있는 모델만)
+var _knock_dir := Vector3.FORWARD
+var _knock_dist := 0.0
+var _fall_s := FALL_S
 
 
 func setup(npc_role: String) -> void:
@@ -63,6 +73,12 @@ func setup(npc_role: String) -> void:
 					has_skeleton_anim = true
 					_anim.play(_walk_clip)
 					_anim.pause()
+			var sk := _model.find_children("*", "Skeleton3D", true, false)
+			if not sk.is_empty():
+				_mod = PoseModifier.new()
+				_mod.name = "PoseOverlay"
+				_mod.set("fall_seed", float(abs(hash(str(get_parent().name) if get_parent() else role)) % 1000) / 100.0)
+				(sk[0] as Skeleton3D).add_child(_mod)
 	if _model == null:
 		_model = _build_fallback()
 		_pivot.add_child(_model)
@@ -73,14 +89,16 @@ func setup(npc_role: String) -> void:
 
 
 func set_pose(state: String, distracted: bool) -> void:
+	if state != _state:
+		_state_t = 0.0
 	_state = state
 	if phone:
 		phone.visible = distracted and state in ["DISTRACTED", "CROSSING", "IDLE"]
 	var crouch := state == "WORK"
 	if crouch != _crouch:
 		_crouch = crouch
-		if _model:
-			# 쪼그린 자세 근사: 세로로 눌러 키를 약 1/2로(발은 지면에 유지).
+		if _model and _mod == null:
+			# 뼈대가 없는 대체 외형: 세로로 눌러 키를 약 1/2로(발은 지면에 유지).
 			_model.scale = Vector3(1.05, 1.0 - CROUCH_DROP / 1.2, 1.05) if crouch else Vector3.ONE
 	if state == "HIT" and _fall_t < 0.0:
 		fall(Vector3.FORWARD)
@@ -88,16 +106,26 @@ func set_pose(state: String, distracted: bool) -> void:
 
 ## 매 물리 틱(결정적 dt). speed = 현재 보행 속도(m/s).
 func animate(dt: float, state: String, speed: float) -> void:
+	_state_t += dt
+	var moved := 0.0
+	if is_inside_tree():
+		if _prev_pos != Vector3.ZERO:
+			moved = global_position.distance_to(_prev_pos) / maxf(dt, 0.0001)
+		_prev_pos = global_position
+	if _mod:
+		_mod.time += dt
 	if _fall_t >= 0.0:
-		_fall_t = minf(_fall_t + dt, FALL_S)
-		var f := _fall_t / FALL_S
-		_pivot.transform = Transform3D(Basis(_fall_axis, f * f * deg_to_rad(88.0)), Vector3(0, 0.05 * f, 0))
-		if _anim and _anim.is_playing():
-			_anim.pause()
+		_animate_fall(dt)
 		return
+	_update_overlays(dt, state)
+	# 깜짝 놀라 펄쩍: 처음 0.22초 동안 살짝 뛰어오른다.
+	var hop := sin(PI * _state_t / STARTLE_HOP_S) * STARTLE_HOP_M if state == "STARTLED" and _state_t < STARTLE_HOP_S else 0.0
 	if has_skeleton_anim and _anim:
-		if speed > 0.05:
-			_anim.speed_scale = speed / WALK_CLIP_SPEED
+		_pivot.position.y = hop
+		var backing := state == "STARTLED" and moved > 0.1
+		if speed > 0.05 or backing:
+			# 놀라서 물러날 때는 걷기 클립을 거꾸로 재생해 뒷걸음질로 보이게 한다.
+			_anim.speed_scale = (-moved if backing else speed) / WALK_CLIP_SPEED
 			if not _anim.is_playing():
 				_anim.play(_walk_clip)
 		else:
@@ -106,15 +134,60 @@ func animate(dt: float, state: String, speed: float) -> void:
 		return
 	if speed > 0.05:
 		_phase += dt * BOB_HZ * TAU * (speed / 1.3)
-		_pivot.position.y = absf(sin(_phase)) * BOB_HEIGHT
+		_pivot.position.y = absf(sin(_phase)) * BOB_HEIGHT + hop
 		_pivot.rotation.z = sin(_phase * 0.5) * deg_to_rad(SWAY_DEG)
 	else:
-		_pivot.position.y = lerpf(_pivot.position.y, 0.0, 0.2)
+		_pivot.position.y = lerpf(_pivot.position.y, 0.0, 0.2) + hop
 		_pivot.rotation.z = lerpf(_pivot.rotation.z, 0.0, 0.2)
 
 
-## 넘어짐 연출. push = 밀린 방향(월드).
-func fall(push: Vector3) -> void:
+## 덧입히는 자세 세기를 상태에 맞춰 부드럽게 바꾼다.
+func _update_overlays(dt: float, state: String) -> void:
+	if _mod == null:
+		return
+	var crouch_t := 1.0 if state == "WORK" else 0.0
+	var startle_t := 1.0 if state == "STARTLED" else 0.0
+	var wave_t := 1.0 if state == "YIELD" and _state_t < WAVE_S else 0.0
+	var look_t := 1.0 if state in ["YIELD", "STARTLED"] else 0.0
+	var relax_t := 1.0 if not (_anim and _anim.is_playing()) else 0.0
+	_mod.relax = move_toward(_mod.relax, relax_t, dt * 4.0)
+	_mod.crouch = move_toward(_mod.crouch, crouch_t, dt * 2.2)
+	_mod.startle = move_toward(_mod.startle, startle_t, dt * (9.0 if startle_t > _mod.startle else 2.5))
+	_mod.wave = move_toward(_mod.wave, wave_t, dt * 3.5)
+	_mod.look = move_toward(_mod.look, look_t, dt * 3.0)
+	if _mod.look > 0.0:
+		var fk := get_tree().get_first_node_in_group(Contracts.GROUP_FORKLIFT) as Node3D if is_inside_tree() else null
+		if fk:
+			_mod.look_target = fk.global_position + Vector3.UP * 1.2
+
+
+## 넘어짐: 밀린 방향으로 넘어지며 미끄러지고(속도에 비례), 땅에 닿아 한 번 튀었다 가라앉는다.
+func _animate_fall(dt: float) -> void:
+	_fall_t += dt
+	var f := clampf(_fall_t / _fall_s, 0.0, 1.0)
+	var ang := f * f * deg_to_rad(88.0)
+	var lift := 0.05 * f
+	if _fall_t > _fall_s:
+		var t := _fall_t - _fall_s
+		var bounce := exp(-t / 0.12) * sin(t * 26.0)
+		ang = deg_to_rad(88.0) - deg_to_rad(7.0) * bounce
+		lift = 0.05 + 0.03 * absf(bounce)
+	var slide := _knock_dist * (1.0 - pow(1.0 - minf(_fall_t / (_fall_s * 1.6), 1.0), 3.0))
+	_pivot.transform = Transform3D(Basis(_fall_axis, ang), _knock_dir * slide + Vector3(0, lift, 0))
+	if _anim and _anim.is_playing():
+		_anim.pause()
+	if _mod:
+		_mod.relax = 0.0
+		_mod.crouch = 0.0
+		_mod.startle = 0.0
+		_mod.wave = 0.0
+		_mod.look = 0.0
+		_mod.fall = f
+		_mod.fall_time = _fall_t
+
+
+## 넘어짐 연출. push = 밀린 방향(월드), speed = 부딪힌 속도(m/s).
+func fall(push: Vector3, speed := 2.0) -> void:
 	if _fall_t >= 0.0:
 		return
 	var local := global_transform.basis.inverse() * push if is_inside_tree() else push
@@ -123,7 +196,11 @@ func fall(push: Vector3) -> void:
 		local = Vector3.FORWARD
 	local = local.normalized()
 	_fall_axis = Vector3.UP.cross(local).normalized()
+	_knock_dir = local
+	_knock_dist = clampf(speed * 0.28, 0.15, 1.3)
+	_fall_s = clampf(FALL_S - speed * 0.04, 0.38, FALL_S)  # 세게 부딪힐수록 빨리 넘어진다
 	_fall_t = 0.0
+	_model.scale = Vector3.ONE
 	if phone:
 		phone.visible = false
 
@@ -200,6 +277,7 @@ func _add_reflective_band() -> void:
 	band.material_override = _mat(BAND_COLOR, true)
 	band.transparency = 0.0
 	_pivot.add_child(band)
+	_attach_to_bone(band, "Spine01" if role == "worker" else "LeftArm")
 	band.visible = role == "worker" or role == "guard"
 	var nc := get_node_or_null("/root/NightCycle")
 	if nc and nc.has_method("mark_emissive"):
@@ -207,6 +285,33 @@ func _add_reflective_band() -> void:
 		band.set_surface_override_material(0, band.material_override)
 		band.material_override = null
 		nc.call("mark_emissive", band, 0.8)
+
+
+## 뼈대가 있으면 노드를 해당 뼈에 붙여 쪼그려 앉기·넘어짐 자세를 따라가게 한다(놓인 자리는 그대로).
+func _attach_to_bone(node: Node3D, bone: String) -> void:
+	var found := _model.find_children("*", "Skeleton3D", true, false) if _model else []
+	if found.is_empty():
+		return
+	var sk := found[0] as Skeleton3D
+	var bi := sk.find_bone(bone)
+	if bi < 0:
+		return
+	# 피벗 기준 스켈레톤 변환(트리 밖이어도 계산되게 부모를 따라 곱한다).
+	var skel_in_pivot := Transform3D.IDENTITY
+	var n: Node = sk
+	while n != null and n != _pivot:
+		if n is Node3D:
+			skel_in_pivot = (n as Node3D).transform * skel_in_pivot
+		n = n.get_parent()
+	var bone_in_pivot := skel_in_pivot * sk.get_bone_global_rest(bi)
+	var att := BoneAttachment3D.new()
+	att.name = "Attach_" + node.name
+	att.bone_name = bone
+	sk.add_child(att)
+	var keep := node.transform
+	node.get_parent().remove_child(node)
+	att.add_child(node)
+	node.transform = bone_in_pivot.affine_inverse() * keep
 
 
 func _build_phone() -> Node3D:

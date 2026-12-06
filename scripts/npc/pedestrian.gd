@@ -477,7 +477,8 @@ func take_hit(info: Dictionary = {}) -> void:
 		var push := Vector3.FORWARD
 		if not fk.is_empty():
 			push = global_position - fk["pos"]
-		visual.call("fall", push)
+		var hit_speed := float(info.get("speed_kmh", 7.0)) / 3.6
+		visual.call("fall", push, hit_speed)
 	hit.emit(self, _hit_info)
 	# 차량(A2)이 같은 충돌을 보고하지 않으면 2틱 뒤 대신 보고한다(중복 방지).
 	if SimClock.tick - _collision_seen_tick > COLLISION_REPORT_DELAY_TICKS * 2:
