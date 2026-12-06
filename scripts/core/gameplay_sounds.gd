@@ -49,7 +49,8 @@ func _on_collision(event: Dictionary) -> void:
 
 
 func _on_load_event(event: Dictionary) -> void:
-	if event.get("kind") == "delivered":
+	# 주문 수량에 실제로 인정된 운반(shift.gd의 credited)에만 완료음을 낸다.
+	if event.get("kind") == "credited":
 		delivery.play()
 
 

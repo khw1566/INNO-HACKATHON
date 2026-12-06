@@ -78,6 +78,8 @@ var mission_caption: Label
 var minimap_caption: Label
 var mission_timer: HBoxContainer
 var order_label: Label
+var step_label: Label  # 메인필드 미션 단계(단계 n/4 · 제목)
+var step_hint_label: Label  # 단계별 조작 안내
 var progress_seg: W.SegDisplay
 var progress_cells: W.CellBar
 var time_seg: W.SegDisplay
@@ -359,6 +361,12 @@ func apply_hud_data(d: Dictionary) -> void:
 	var clock := str(d.get("clock_text", ""))
 	clock_seg.set_text(clock.replace(" ", ""))
 	order_label.text = str(d.get("order_text", "주문 없음"))
+	var step_text := str(d.get("step_text", ""))
+	var step_hint := str(d.get("step_hint", ""))
+	step_label.text = step_text
+	step_label.visible = not step_text.is_empty()
+	step_hint_label.text = step_hint
+	step_hint_label.visible = not step_hint.is_empty()
 	var prog: Variant = d.get("progress", [0, 0])
 	var done := 0
 	var total := 0
@@ -452,7 +460,8 @@ func _on_load_event(e: Dictionary) -> void:
 	if profile == "hard":
 		return
 	match str(e.get("kind", "")):
-		"delivered": show_message("화물 운반 완료", UiKit.OK, 2.0)
+		"credited": show_message("%s 완료 · %d/%d" % ["상차" if e.get("zone_id") == "truck_bay" else "운반",
+			int(e.get("loads_delivered", 0)), int(e.get("loads_total", 0))], UiKit.OK, 2.5)
 		"fell": show_message("화물이 떨어졌습니다", UiKit.BAD, 3.0)
 
 
@@ -668,6 +677,15 @@ func make_shift_panel() -> void:
 	order_label = UiKit.label("", 18, UiKit.INK, true)
 	order_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stack.add_child(order_label)
+	step_label = UiKit.label("", 16, UiKit.WARN, true)
+	step_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	step_label.visible = false
+	stack.add_child(step_label)
+	_help(step_label, "지금 해야 할 단계입니다. 1 화물로 이동 → 2 포크 넣고 들기 → 3 목적지로 운반 → 4 내려놓기.")
+	step_hint_label = UiKit.label("", 14, UiKit.INK)
+	step_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	step_hint_label.visible = false
+	stack.add_child(step_hint_label)
 	_help(order_label, "현재 운반 주문입니다. 출발 구역과 적재할 목적지를 표시합니다.")
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
