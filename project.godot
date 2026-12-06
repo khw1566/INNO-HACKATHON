@@ -10,7 +10,11 @@ config_version=5
 
 [application]
 
-config/name="INNO Forklift Safety"
+config/name="AI피드백 산업안전 장비 시뮬레이터"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Godot/app_userdata/INNO Forklift Safety"
+config/icon="res://assets/branding/ai-feedback.png"
+config/windows_native_icon="res://assets/branding/ai-feedback.ico"
 run/main_scene="res://scenes/lobby.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 

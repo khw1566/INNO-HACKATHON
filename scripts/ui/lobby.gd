@@ -9,6 +9,7 @@ const Flow = preload("res://scripts/ui/scene_flow.gd")
 const DrivePreview = preload("res://scenes/lobby_drive.tscn")
 const DrivingHistory = preload("res://scripts/ui/driving_history.gd")
 const ExcavatorSave = preload("res://excavator/scripts/site_save.gd")
+const BRAND_BADGE = preload("res://assets/branding/ai-feedback.png")
 
 const DIFFICULTIES := [
 	["easy", "쉬움", "3인칭으로 시작 · F1 전환", "전체 HUD · 방향 경고", "간편 조작"],
@@ -57,14 +58,19 @@ func _ready() -> void:
 	nameplate.custom_minimum_size.x = 408
 	nameplate.add_theme_stylebox_override("panel", Rugged.plate(Color("#232b30"), 27, 22))
 	menu.add_child(nameplate)
-	var title := VBoxContainer.new()
-	title.add_theme_constant_override("separation", 4)
-	nameplate.add_child(title)
-	var heading := Kit.label("장비 안전 훈련", 56, Kit.INK)
-	heading.add_theme_font_override("font", Kit.display_font())
-	title.add_child(heading)
-	title.add_child(Rugged.HazardStripe.new())
-	title.add_child(Kit.label("산업안전 시뮬레이터", 18, Kit.GOLD, true))
+	var brand := HBoxContainer.new()
+	brand.add_theme_constant_override("separation", 16)
+	nameplate.add_child(brand)
+	var badge := TextureRect.new()
+	badge.texture = BRAND_BADGE
+	badge.custom_minimum_size = Vector2(76, 76)
+	badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	badge.mouse_filter = MOUSE_FILTER_IGNORE
+	brand.add_child(badge)
+	var heading := Kit.label("AI피드백\n산업안전 장비 시뮬레이터", 25, Kit.INK, true)
+	heading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	brand.add_child(heading)
 	var spacer := Control.new()
 	spacer.custom_minimum_size.y = 16
 	menu.add_child(spacer)
