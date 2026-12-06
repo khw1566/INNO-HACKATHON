@@ -135,6 +135,12 @@ func set_follow_reference(yaw: float) -> void:
 	refresh_target()
 
 
+func set_follow_orbit(yaw: float, pitch: float) -> void:
+	_orbit = Vector2(wrapf(yaw, -PI, PI), clampf(pitch, 0.08, 1.40))
+	_arm_length = -1.0
+	refresh_target()
+
+
 func refresh_target() -> void:
 	_update_view(0.0)
 

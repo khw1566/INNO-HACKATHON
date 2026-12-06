@@ -187,7 +187,7 @@ func build_misc(pane: Control) -> void:
 	ai_row.add_theme_constant_override("separation", 9)
 	rows.add_child(ai_row)
 	var addr := Label.new()
-	addr.text = "AI 피드백 · Gemini 3.5 Flash-Lite"
+	addr.text = "안전 코치 · Gemini"
 	addr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ai_row.add_child(addr)
 	var test := Button.new()
@@ -198,7 +198,7 @@ func build_misc(pane: Control) -> void:
 	ai_status = Label.new()
 	ai_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ai_status.add_theme_font_size_override("font_size", 14)
-	ai_status.text = "훈련 종료 시 자동으로 연결합니다. 연결할 수 없으면 오프라인 피드백을 표시합니다."
+	ai_status.text = "튜토리얼과 주행 중 F2로 질문할 수 있습니다. 훈련이 끝나면 자동으로 분석합니다."
 	rows.add_child(ai_status)
 
 

@@ -44,7 +44,10 @@ func start(replay: Dictionary) -> bool:
 	if int(_player.header["physics_hz"]) != Engine.physics_ticks_per_second:
 		error = "기록과 현재 물리 틱 주기가 다릅니다."
 		return false
-	if _player.header["map_id"] != Contracts.MAP_ID:
+	var main := get_parent()
+	var map: Node = main.get_shift_map() if main.has_method("get_shift_map") else null
+	var map_id: String = map.replay_map_id() if map and map.has_method("replay_map_id") else Contracts.MAP_ID
+	if _player.header["map_id"] != map_id:
 		error = "현재 맵과 다른 버전의 기록입니다. 스냅샷 재생을 사용하세요."
 		return false
 	error = ""

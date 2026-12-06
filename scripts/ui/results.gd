@@ -70,7 +70,7 @@ func _ready() -> void:
 		if mouse_button == MOUSE_BUTTON_LEFT:
 			open_violation()
 	)
-	var notes := section(columns, "훈련 피드백")
+	var notes := section(columns, "플레이 분석")
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
@@ -123,20 +123,28 @@ func build_metrics(box: VBoxContainer, rep: Dictionary) -> void:
 
 func refresh_feedback() -> void:
 	var feedback: Dictionary = SceneFlow.last_feedback
-	if feedback.get("pending", false):
+	if feedback.get("pending", false) and not feedback.get("ok", false):
 		feedback_text.text = "분석 중…"
 		return
 	if feedback.is_empty() or not feedback.get("ok", true):
 		feedback = Mock.feedback(SceneFlow.last_report)
 	var lines := PackedStringArray()
-	if feedback.get("offline", false):
-		lines.append("오프라인 피드백")
+	if feedback.get("pending", false):
+		lines.append("Gemini 분석 중… 아래에 기본 훈련 요약을 먼저 표시합니다.")
+	elif feedback.get("offline", false):
+		lines.append("기본 훈련 분석 · 오프라인")
+	else:
+		lines.append("Gemini 플레이 분석")
 	lines.append(str(feedback.get("summary", "")))
+	if not feedback.get("strengths", []).is_empty():
+		lines.append("잘한 점")
 	for strength in feedback.get("strengths", []):
 		lines.append("• %s" % strength)
+	if not feedback.get("improvements", []).is_empty():
+		lines.append("개선할 점")
 	for improvement: Dictionary in feedback.get("improvements", []):
 		lines.append("• %s   %s" % [time_text(float(improvement.get("tick", 0)) / Contracts.PHYSICS_HZ), improvement.get("advice", "")])
-	lines.append(str(feedback.get("next_tip", "")))
+	lines.append("다음 훈련 목표\n%s" % feedback.get("next_tip", ""))
 	feedback_text.text = "\n\n".join(lines)
 
 

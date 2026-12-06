@@ -1,6 +1,7 @@
 extends RefCounted
 
 const SAMPLE_RATE := 22050
+const ADVICE := "res://assets/audio/llm_advice.ogg"
 static var clips: Dictionary = {}
 
 
@@ -8,9 +9,18 @@ static func play(host: Node, alarm := false) -> void:
 	var key := "alarm" if alarm else "tap"
 	if not clips.has(key):
 		clips[key] = make_clip(alarm)
+	play_clip(host, clips[key], 0.0, &"Alarm" if alarm else &"Effects")
+
+
+static func play_advice(host: Node) -> void:
+	play_clip(host, load(ADVICE), -9.0)
+
+
+static func play_clip(host: Node, stream: AudioStream, volume_db: float, bus := &"Effects") -> void:
 	var audio := AudioStreamPlayer.new()
-	audio.stream = clips[key]
-	audio.bus = &"Alarm" if alarm else &"Effects"
+	audio.stream = stream
+	audio.bus = bus
+	audio.volume_db = volume_db
 	audio.process_mode = Node.PROCESS_MODE_ALWAYS
 	audio.finished.connect(audio.queue_free)
 	host.add_child(audio)

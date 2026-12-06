@@ -17,6 +17,7 @@ const DIFFICULTIES := [
 	["hard", "어려움", "운전석 1인칭", "실물 계기 · Tab 주문 확인", "운전석 조작 · 전체 안전 절차"],
 ]
 const SCENARIOS := {"day_shift_01": "주간 시프트", "night_shift_01": "야간 시프트", "demo_short": "데모"}
+const HARBOR_SCENARIOS := {"harbor_day": "주간 시프트", "harbor_night": "야간 시프트"}
 const TUTORIAL_COLOR := Color("#327b72")
 const EQUIPMENT_COLOR := Color("#3a627e")
 const REPLAY_COLOR := Color("#635984")
@@ -79,9 +80,11 @@ func _ready() -> void:
 	for state in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
 		start_button.add_theme_color_override(state, Color("#211807"))
 	tutorial_button = icon_action(menu, "지게차 튜토리얼", show_tutorial, "manual", TUTORIAL_COLOR)
+	icon_action(menu, "부두 하역장 탐방", SceneFlow.start_harbor, "map", EQUIPMENT_COLOR)
 	icon_action(menu, "굴착기 모드", show_excavator, "excavator", EQUIPMENT_COLOR)
 	icon_action(menu, "리플레이 보기", show_library, "replay", REPLAY_COLOR)
 	icon_action(menu, "설정", show_settings, "gear", UTILITY_COLOR)
+	icon_action(menu, "조작 데이터 공유", show_input_sharing, "sharing", UTILITY_COLOR)
 	icon_action(menu, "종료", get_tree().quit, "power", EXIT_COLOR)
 	start_button.grab_focus()
 	add_lobby_readouts()
@@ -177,6 +180,28 @@ func show_tutorial() -> void:
 
 func show_start() -> void:
 	var box := open_drawer("시프트 시작")
+	var selection := HBoxContainer.new()
+	selection.add_theme_constant_override("separation", 14)
+	box.add_child(selection)
+	var map_panel := VBoxContainer.new()
+	selection.add_child(map_panel)
+	map_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_panel.add_child(Kit.label("맵", 18, Kit.SUB, true))
+	var map_selector := OptionButton.new()
+	map_selector.custom_minimum_size.y = 48
+	map_selector.add_item("부두 하역장")
+	map_selector.add_item("공장 하역장")
+	map_panel.add_child(map_selector)
+	var time_panel := VBoxContainer.new()
+	selection.add_child(time_panel)
+	time_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	time_panel.add_child(Kit.label("주야간", 18, Kit.SUB, true))
+	scenario = OptionButton.new()
+	scenario.custom_minimum_size.y = 48
+	time_panel.add_child(scenario)
+	map_selector.select(1 if GameConfig.scenario_id in SCENARIOS else 0)
+	_fill_shift_options(map_selector.selected)
+	map_selector.item_selected.connect(_fill_shift_options)
 	box.add_child(Kit.label("난이도", 18, Kit.SUB, true))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -194,17 +219,20 @@ func show_start() -> void:
 		if entry[0] == GameConfig.difficulty:
 			button.button_pressed = true
 			button.grab_focus()
-	box.add_child(Kit.label("시나리오", 18, Kit.SUB, true))
-	scenario = OptionButton.new()
-	scenario.custom_minimum_size.y = 48
-	box.add_child(scenario)
-	for id: String in SCENARIOS:
-		scenario.add_item(SCENARIOS[id])
-		scenario.set_item_metadata(scenario.item_count - 1, id)
-		if GameConfig.scenario_id == id:
-			scenario.select(scenario.item_count - 1)
 	Style.primary(action(box, "훈련 시작", start_shift))
 	action(box, "뒤로", back_to_menu)
+
+
+func _fill_shift_options(map_index: int) -> void:
+	var old_id := str(scenario.get_selected_metadata()) if scenario.selected >= 0 else GameConfig.scenario_id
+	var was_night := old_id in ["night_shift_01", "harbor_night"]
+	var options := HARBOR_SCENARIOS if map_index == 0 else SCENARIOS
+	scenario.clear()
+	for id: String in options:
+		scenario.add_item(options[id])
+		scenario.set_item_metadata(scenario.item_count - 1, id)
+		if old_id == id or (was_night and id in ["night_shift_01", "harbor_night"]):
+			scenario.select(scenario.item_count - 1)
 
 
 func start_shift() -> void:
@@ -301,6 +329,26 @@ func show_settings() -> void:
 	settings.open_settings()
 
 
+func show_input_sharing() -> void:
+	var box := open_drawer("조작 데이터 공유")
+	var notice := Kit.label("공유에 동의하면 플레이 중 장비 조작값, 무작위 설치·세션 ID, 장비 종류와 서버 수신 시간을 조작 통계 및 훈련 개선에 사용합니다. 서버 데이터는 30일 후 만료됩니다. 공유를 끄면 새 수집과 전송을 중단하고 기기에 남은 미전송 데이터를 삭제합니다.", 18, Kit.SUB)
+	notice.custom_minimum_size.x = 500
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(notice)
+	var status := Kit.label("", 17, Kit.GOLD)
+	var toggle := CheckButton.new()
+	toggle.text = "조작 데이터 공유에 동의합니다"
+	toggle.button_pressed = InputTelemetry.enabled
+	toggle.toggled.connect(func(value: bool) -> void:
+		var saved := InputTelemetry.set_sharing(value)
+		toggle.set_pressed_no_signal(InputTelemetry.enabled)
+		status.text = "설정을 저장했습니다." if saved else "설정을 저장할 수 없습니다."
+	)
+	box.add_child(toggle)
+	box.add_child(status)
+	action(box, "돌아가기", back_to_menu)
+
+
 func back_to_menu() -> void:
 	if is_instance_valid(drawer):
 		drawer.queue_free()
@@ -319,6 +367,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 static func scenario_name(id: String) -> String:
+	if HARBOR_SCENARIOS.has(id):
+		return "부두 · %s" % HARBOR_SCENARIOS[id]
 	return SCENARIOS.get(id, id)
 
 

@@ -396,6 +396,11 @@ func _physics_process(delta: float) -> void:
 	elif machine.cab_controls.operator_override:
 		control_axis = machine.cab_controls.control_axis
 	machine.physics_step(delta,control_axis)
+	if not lobby_preview and not autopilot.is_valid() and InputTelemetry.should_sample("excavator", delta):
+		var controls = machine.cab_controls
+		InputTelemetry.capture([controls.commanded_tracks.x, controls.commanded_tracks.y,
+			-controls.commanded_left.x, controls.commanded_left.y, controls.commanded_right.x,
+			-controls.commanded_right.y, int(controls.commanded_blade)])
 	var working: bool = absf(machine.travel_speed)>0.06 or absf(machine.track_turn_distance)>0.0001 or \
 		not is_equal_approx(previous_slew,machine.slew) or not previous_angle.is_equal_approx(machine.angle) or \
 		not is_equal_approx(previous_blade,machine.blade_lowering)

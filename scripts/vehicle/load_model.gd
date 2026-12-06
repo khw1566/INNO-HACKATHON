@@ -146,7 +146,7 @@ func _attach(pallet: RigidBody3D) -> void:
 
 
 ## 하중을 놓는다(지지면에 내려놓음). kind: dropped. 슬롯 근처면 delivered도 발행.
-func release(kind := "dropped", impulse := Vector3.ZERO, cause := "") -> void:
+func release(kind := "dropped", impulse := Vector3.ZERO, cause := "", wait_for_fork_clearance := false) -> void:
 	if not is_attached():
 		attached = null
 		return
@@ -158,7 +158,7 @@ func release(kind := "dropped", impulse := Vector3.ZERO, cause := "") -> void:
 	event_extra = {}
 	attached = null
 	pallet.freeze = false
-	if kind == "dropped":
+	if kind == "dropped" or wait_for_fork_clearance:
 		# 포크(차체 충돌 프록시 포함)가 포켓에서 빠질 때까지 차체·포크와의 충돌 예외를 유지한다.
 		_released_on_support.append(pallet)
 	else:
@@ -185,7 +185,7 @@ func release(kind := "dropped", impulse := Vector3.ZERO, cause := "") -> void:
 
 
 ## 낙하(A2-24): 분리 + 약간의 초기 속도.
-func drop_fell(cause: String, inherit_rotation := false) -> void:
+func drop_fell(cause: String, inherit_rotation := false, wait_for_fork_clearance := false) -> void:
 	if not is_attached():
 		return
 	var pallet := attached
@@ -194,7 +194,7 @@ func drop_fell(cause: String, inherit_rotation := false) -> void:
 		var offset := pallet.global_position - body.to_global(body.center_of_mass)
 		separation_velocity = body.angular_velocity.cross(offset)
 	var height := pallet.global_position.y - body.global_position.y
-	release("fell", separation_velocity * pallet.mass, cause)
+	release("fell", separation_velocity * pallet.mass, cause, wait_for_fork_clearance)
 	pallet.set_meta("fell_cause", cause)
 	# 전도·높은 곳에서 떨어진 화물은 땅에 부딪히거나 크게 기울 때 쏟아진다(튜토리얼 시연 제외).
 	if not inherit_rotation and not cause.begins_with("tutorial") and (cause == "tip_over" or height >= SPILL_FALL_HEIGHT):

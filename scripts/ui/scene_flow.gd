@@ -9,10 +9,14 @@ signal feedback_changed
 const Mock = preload("res://scripts/ui/mock_data.gd")
 const FeedbackClient = preload("res://scripts/feedback/feedback_client.gd")
 const ExcavatorSave = preload("res://excavator/scripts/site_save.gd")
+const UiSound = preload("res://scripts/ui/ui_sound.gd")
+const MISSION_CLEAR := "res://assets/audio/mission_clear.ogg"
+const MISSION_OVER := "res://assets/audio/mission_over.ogg"
 
 const LOBBY := "res://scenes/lobby.tscn"
 const MAIN := "res://scenes/main.tscn"
 const TUTORIAL := "res://scenes/forklift_tutorial.tscn"
+const HARBOR := "res://scenes/harbor_exploration.tscn"
 const EXCAVATOR := "res://excavator/scenes/site.tscn"
 const RESULTS := "res://scenes/results.tscn"
 const REPLAY := "res://scenes/replay_viewer.tscn"
@@ -33,6 +37,18 @@ var tutorial_difficulty := "normal"
 ## 마지막 전환 요청 경로(헤드리스 검사용). dry_run이면 실제로 씬을 바꾸지 않는다.
 var last_request: String = ""
 var dry_run: bool = false
+
+
+func _ready() -> void:
+	if "--live-demo" in OS.get_cmdline_user_args():
+		_start_live_demo.call_deferred()
+
+
+func _start_live_demo() -> void:
+	var demo: Node = load("res://scripts/ui/live_demo.gd").new()
+	demo.name = "LiveDemo"
+	add_child(demo)
+	demo.start(self)
 
 
 ## autoload "SceneFlow"가 있으면 그것, 없으면 루트에 임시로 붙인다.
@@ -67,6 +83,12 @@ func start_tutorial(difficulty := "normal") -> void:
 	_change(TUTORIAL)
 
 
+func start_harbor() -> void:
+	if not dry_run:
+		NightCycle.set_night(0.0, true)
+	_change(HARBOR)
+
+
 func start_excavator(snapshot: Dictionary = {}) -> void:
 	if not dry_run:
 		var tree := get_tree()
@@ -85,6 +107,11 @@ func end_shift(replay_path: String, report: Dictionary, feedback: Dictionary = {
 	last_report = report
 	last_feedback = feedback
 	last_reward = reward
+	match report.get("end_reason", ""):
+		"complete":
+			UiSound.play_clip(self, load(MISSION_CLEAR), -3.0)
+		"time", "tip_over":
+			UiSound.play_clip(self, load(MISSION_OVER), -3.0)
 	open_results()
 
 
@@ -107,6 +134,10 @@ func update_feedback(feedback: Dictionary) -> void:
 
 
 func request_feedback(path: String, report: Dictionary, recent_grades: Array) -> void:
+	if is_same(last_report, report):
+		var pending := last_feedback.duplicate()
+		pending["pending"] = true
+		update_feedback(pending)
 	var client := FeedbackClient.new()
 	add_child(client)
 	client.completed.connect(_save_feedback.bind(path, report), CONNECT_ONE_SHOT)
@@ -114,14 +145,14 @@ func request_feedback(path: String, report: Dictionary, recent_grades: Array) ->
 
 
 func _save_feedback(feedback: Dictionary, path: String, report: Dictionary) -> void:
-	if feedback.get("offline", false):
-		return
-	if not path.is_empty() and FileAccess.file_exists(path):
+	if not feedback.get("offline", false) and not path.is_empty() and FileAccess.file_exists(path):
 		var io := ReplayIO.new()
 		if io.write(path.trim_suffix(".json") + ".feedback.json", feedback) != OK:
 			push_warning("훈련 피드백을 저장하지 못했습니다.")
 	if is_same(last_report, report):
 		update_feedback(feedback)
+		if last_request == RESULTS and feedback.get("ok", false) and not feedback.get("offline", false):
+			UiSound.play_advice(self)
 
 
 ## path가 비면 last_replay_path. start_tick >= 0이면 그 틱부터.

@@ -468,6 +468,9 @@ func _physics_process(dt: float) -> void:
 		input_filter.call(input)
 	if parking_watch.exited:
 		input = parking_watch.locked_input.duplicate_state()
+	if _override == null and not parking_watch.exited and InputTelemetry.should_sample("forklift", dt):
+		InputTelemetry.capture([input.steer, input.throttle, input.service_brake, input.lift,
+			input.tilt, input.side_shift, int(input.horn)])
 	last_input = input
 	var speed_kmh := _forward_speed() * 3.6
 	# 2. 인터록

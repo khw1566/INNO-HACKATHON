@@ -25,6 +25,7 @@ EventBus="*res://scripts/core/event_bus.gd"
 GameConfig="*res://scripts/core/game_config.gd"
 NightCycle="*res://scripts/night/night_cycle.gd"
 SceneFlow="*res://scripts/ui/scene_flow.gd"
+InputTelemetry="*res://scripts/core/input_telemetry.gd"
 
 [display]
 

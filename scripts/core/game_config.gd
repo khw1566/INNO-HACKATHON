@@ -6,6 +6,7 @@ signal difficulty_changed(name: String)
 
 const DIFFICULTY_PATH := "res://data/difficulty.json"
 const DIFFICULTIES := ["easy", "normal", "hard"]
+const HARBOR_SCENARIOS := ["harbor_day", "harbor_night"]
 const DEFAULTS := {
 	"easy": {"camera": "third_person", "allow_camera_toggle": true, "hud": "full", "controls": "simple",
 		"hazard_alerts": "visual_audio", "rule_multiplier": 0.5, "tip_threshold_scale": 1.3,
@@ -55,6 +56,10 @@ func get_param(key: String, default: Variant = null) -> Variant:
 	if overrides.has(key):
 		return overrides[key]
 	return params.get(key, default)
+
+
+func is_harbor_shift() -> bool:
+	return scenario_id in HARBOR_SCENARIOS
 
 
 func _rebuild_params() -> void:

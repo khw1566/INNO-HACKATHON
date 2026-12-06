@@ -9,6 +9,7 @@ const PHYSICS_HZ := 60
 const SNAPSHOT_HZ := 10
 const LEGACY_MAP_ID := "factory_v1"
 const MAP_ID := "factory_v2"
+const HARBOR_MAP_ID := "harbor_v1"
 
 # 물리 레이어 비트(전체 계획서 2.1). 레이어 번호 n → 1 << (n - 1).
 const LAYER_WORLD := 1 << 0

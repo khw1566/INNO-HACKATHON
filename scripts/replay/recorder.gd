@@ -176,6 +176,10 @@ func _capture(tick: int) -> Dictionary:
 			pose["mode"] = str(_camera_rig.mode)
 			pose["fov"] = camera.fov
 			snap["view"] = pose
+	if header.get("map_id") == Contracts.HARBOR_MAP_ID and is_instance_valid(_main):
+		var traffic := _main.get_node_or_null("World/HarborMap/Traffic")
+		if traffic:
+			snap["harbor_traffic"] = traffic.replay_distances()
 	return snap
 
 

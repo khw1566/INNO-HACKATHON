@@ -59,7 +59,7 @@ func setup(main: Node) -> void:
 	set_physics_process(false)
 	if not enabled:
 		return
-	_map = main.get_node("World/FactoryMap")
+	_map = main.get_shift_map() if main.has_method("get_shift_map") else main.get_node("World/FactoryMap")
 	_recorder = main.get_node("Directors/Recorder") as ReplayRecorder
 	_vehicle = main.get_node("Forklift") as ForkliftController
 	_vehicle.tip_locked.connect(_on_tip_locked)
@@ -102,7 +102,7 @@ func begin() -> void:
 	_rules = RuleEngine.new(GameConfig.difficulty)
 	running = true
 	_starting = false
-	_recorder.begin()
+	_recorder.begin({"map_id": _map.replay_map_id()} if _map.has_method("replay_map_id") else {})
 	EventBus.emit_event(&"shift_started", {"scenario_id": _scenario, "difficulty": GameConfig.difficulty, "seed": GameConfig.seed})
 	set_physics_process(true)
 
@@ -522,6 +522,7 @@ func _finish(reason: String) -> void:
 	if replay.is_empty():
 		replay = _recorder.document()
 	var report := RuleEngine.evaluate(replay)
+	report["end_reason"] = reason
 	var feedback := Feedback.make(report)
 	var reward := Progress.award(_progress, report)
 	if Progress.save(reward, progress_path) != OK:

@@ -10,6 +10,7 @@ const ControlIcons = preload("res://scripts/ui/control_icons.gd")
 const FactoryMinimap = preload("res://scripts/ui/factory_minimap.gd")
 const PauseMenu = preload("res://scripts/ui/pause_menu.gd")
 const MockData = preload("res://scripts/ui/mock_data.gd")
+const SafetyCoach = preload("res://scripts/ui/safety_coach.gd")
 
 const DISPLAY_INK := UiKit.LCD_INK
 const UPDATE_HZ := 30.0
@@ -174,12 +175,19 @@ func setup(main_node: Node, practice := false) -> void:
 	map_node = main if practice else _find_with_method(main.get_node_or_null("World"), "get_minimap_zones")
 	mission_caption.text = "튜토리얼" if practice else "운반 주문"
 	minimap_caption.text = "연습 코스" if practice else "공장 안내도"
+	if not practice and map_node and map_node.has_method("minimap_title"):
+		minimap_caption.text = map_node.minimap_title()
 	mission_timer.visible = not practice
 	_help(order_label, "현재 연습 구간입니다." if practice else "현재 운반 주문입니다. 출발 구역과 적재할 목적지를 표시합니다.")
 	_help(progress_seg, "완료한 구간 수와 전체 구간 수입니다." if practice else "완료한 운반 건수와 전체 주문 수입니다.")
 	_help(progress_cells, progress_seg.tooltip_text)
 	refresh_map()
 	apply_difficulty(GameConfig.difficulty)
+	if shift and vehicle and not has_node("SafetyCoach"):
+		var coach := SafetyCoach.new()
+		coach.name = "SafetyCoach"
+		coach.setup(shift, vehicle, practice, KEYS_SIMPLE if profile == "easy" else KEYS_STANDARD)
+		add_child(coach)
 
 
 func set_vehicle(v: Node) -> void:

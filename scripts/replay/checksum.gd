@@ -17,6 +17,7 @@ const RULES := {
 	"tick": Rule.INT,
 	"checksum": Rule.SKIP,
 	"view": Rule.SKIP,  # 렌더링 카메라는 차량 물리 재검증 대상이 아니다.
+	"harbor_traffic": Rule.SKIP,  # 부두의 연출 차량 위치를 재생용으로 기록한다.
 }
 
 

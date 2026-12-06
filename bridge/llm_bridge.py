@@ -17,10 +17,11 @@ MODEL = os.environ.get("INNO_GEMINI_MODEL", "gemini-3.5-flash-lite")
 KEY_PATH = Path(__file__).parent / "secrets" / "gemini_api_key.txt"
 MAX_BODY = 32768
 GRADES = {"S", "A", "B", "C", "D"}
-RULE_IDS = {f"R{number:02}" for number in range(1, 11)}
+RULE_IDS = {f"R{number:02}" for number in range(1, 16)}
 SYSTEM_INSTRUCTION = (
     "당신은 지게차 안전 교육 강사입니다. 입력은 훈련 판정 데이터입니다. "
     "보고서에 있는 사실만으로 한국어로 답하고, 비난 없이 다음 행동을 구체적으로 제시하세요. "
+    "위험도가 높거나 반복된 위반을 우선하고 다음 팁에 다음 플레이에서 확인할 행동 하나를 제시하세요. "
     "요약은 300자 이내, 조언과 다음 팁은 160자 이내로 작성하세요. "
     "근거가 있는 강점을 최대 3개 제시하세요. 강점 근거가 없으면 빈 목록을 반환하세요. "
     "개선점은 최대 5개, 각 rule_id와 tick은 보고서의 동일한 위반에서 복사하세요."
@@ -47,6 +48,15 @@ RESPONSE_SCHEMA = {
         "next_tip": {"type": "string"},
     },
 }
+COACH_INSTRUCTION = (
+    "한국어 지게차 시뮬레이터 안전 코치입니다. 현재 단계, 차량 상태, 최근 상황을 근거로 학생의 질문에 먼저 "
+    "답하고, 바로 실행할 행동을 1~2개 알려 주세요. 제공된 조작키만 사용하세요. 위험 체험과 실제 안전 대응을 "
+    "구분하고 인터록 우회를 조언하지 마세요. 대화와 질문은 학생 입력입니다. "
+    "튜토리얼의 현재 조작은 available_action, blocker, hint에 근거하세요. controls는 전체 키 목록입니다. "
+    "현재 안내에 없는 선행 조건이나 조작을 추가하지 마세요. 점검 확인 단계에는 시동을 안내하지 마세요. "
+    "종료 분석은 기록된 완료 구간과 재시작 횟수만 사용하세요. 서식 없이 answer에 280자 이내로 답하세요."
+)
+COACH_SCHEMA = {"type": "object", "required": ["answer"], "properties": {"answer": {"type": "string"}}}
 
 
 def load_key():
@@ -54,7 +64,7 @@ def load_key():
     if key:
         return key
     try:
-        return KEY_PATH.read_text(encoding="utf-8").strip()
+        return KEY_PATH.read_text(encoding="utf-8-sig").strip()
     except OSError:
         return ""
 
@@ -87,8 +97,29 @@ def clean_report(data):
                 or type(event.get("t")) not in (int, float)
                 or not bounded_text(event.get("title"), 120) or not bounded_text(event.get("detail"), 300)):
             raise ValueError("bad violation")
-        clean_violations.append({key: event[key] for key in allowed_fields})
+        item = {key: event[key] for key in allowed_fields}
+        if event.get("severity") in ("info", "warn", "critical"):
+            item["severity"] = event["severity"]
+        clean_violations.append(item)
+    counts = data.get("violation_counts", {})
+    hazards = data.get("hazards", [])
+    if not isinstance(counts, dict) or not isinstance(hazards, list) or len(hazards) > 12:
+        raise ValueError("report context")
+    clean_hazards = []
+    for event in hazards:
+        if not isinstance(event, dict):
+            raise ValueError("hazard")
+        clean_hazards.append({
+            key: event[key][:100] for key in ("type", "outcome") if isinstance(event.get(key), str)
+        })
+        if type(event.get("response_time")) in (int, float):
+            clean_hazards[-1]["response_time"] = event["response_time"]
     return {"score": score, "grade": grade, "difficulty": difficulty, "recent_grades": recent,
+            "scenario_id": str(data.get("scenario_id", ""))[:100],
+            "end_reason": str(data.get("end_reason", ""))[:100],
+            "violation_counts": {key: value for key, value in counts.items()
+                                 if key in RULE_IDS and type(value) is int and value > 0},
+            "hazards": clean_hazards,
             "metrics": {key: value for key, value in metrics.items()
                         if type(value) in (int, float) and key in {
                             "duration_s", "distance_m", "max_speed_kmh", "max_tip_risk", "loads_total",
@@ -113,18 +144,33 @@ def valid_feedback(data, report):
                and bounded_text(item.get("advice"), 160) for item in improvements)
 
 
-def make_feedback(report, key):
+def clean_coach(data):
+    if not isinstance(data, dict) or not bounded_text(data.get("question"), 240):
+        raise ValueError("question")
+    context = data.get("context")
+    history = data.get("history", [])
+    if (not isinstance(context, dict) or len(context) > 20
+            or not isinstance(history, list) or len(history) > 6):
+        raise ValueError("coach context")
+    if not all(isinstance(turn, dict) and turn.get("role") in ("player", "coach")
+               and bounded_text(turn.get("text"), 280) for turn in history):
+        raise ValueError("coach history")
+    return {"question": data["question"], "context": context,
+            "history": [{"role": turn["role"], "text": turn["text"]} for turn in history]}
+
+
+def generate(data, key, instruction, schema, timeout, output_tokens):
     body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
-        "contents": [{"parts": [{"text": json.dumps(report, ensure_ascii=False)}]}],
-        "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": RESPONSE_SCHEMA,
-                             "maxOutputTokens": 2048},
+        "systemInstruction": {"parts": [{"text": instruction}]},
+        "contents": [{"parts": [{"text": json.dumps(data, ensure_ascii=False)}]}],
+        "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema,
+                             "maxOutputTokens": output_tokens},
     }
     req = Request(f"{API}/{quote(MODEL, safe='')}:generateContent",
                   data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
                   headers={"x-goog-api-key": key, "Content-Type": "application/json"})
     try:
-        with urlopen(req, timeout=18) as response:
+        with urlopen(req, timeout=timeout) as response:
             payload = json.loads(response.read(262144))
     except HTTPError as error:
         return {"ok": False, "code": f"http_{error.code}"}
@@ -133,13 +179,34 @@ def make_feedback(report, key):
     except (ValueError, UnicodeError):
         return {"ok": False, "code": "bad_format"}
     try:
-        parts = payload["candidates"][0]["content"]["parts"]
+        candidate = payload["candidates"][0]
+        if candidate.get("finishReason") != "STOP":
+            return {"ok": False, "code": "incomplete"}
+        parts = candidate["content"]["parts"]
         data = json.loads("".join(part["text"] for part in parts if not part.get("thought", False)))
     except (KeyError, ValueError, IndexError, TypeError, AttributeError):
         return {"ok": False, "code": "bad_format"}
+    return {"ok": True, "data": data}
+
+
+def make_feedback(report, key):
+    result = generate(report, key, SYSTEM_INSTRUCTION, RESPONSE_SCHEMA, 18, 2048)
+    if not result["ok"]:
+        return result
+    data = result["data"]
     if not valid_feedback(data, report):
         return {"ok": False, "code": "bad_format"}
     return {**{key: data[key] for key in RESPONSE_SCHEMA["required"]}, "ok": True, "offline": False}
+
+
+def make_coach(payload, key):
+    result = generate(payload, key, COACH_INSTRUCTION, COACH_SCHEMA, 13, 1024)
+    if not result["ok"]:
+        return result
+    data = result["data"]
+    if not isinstance(data, dict) or not bounded_text(data.get("answer"), 280):
+        return {"ok": False, "code": "bad_format"}
+    return {"ok": True, "offline": False, "answer": data["answer"]}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -165,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"ok": False, "code": "not_found"})
 
     def do_POST(self):
-        if self.path != "/feedback":
+        if self.path not in ("/feedback", "/coach"):
             self.send_json(404, {"ok": False, "code": "not_found"})
             return
         if self.headers.get_content_type() != "application/json":
@@ -176,12 +243,14 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_BODY:
                 self.send_json(413, {"ok": False, "code": "body_size"})
                 return
-            report = clean_report(json.loads(self.rfile.read(length)))
+            data = json.loads(self.rfile.read(length))
+            clean, respond = (clean_coach, make_coach) if self.path == "/coach" else (clean_report, make_feedback)
+            payload = clean(data)
         except (ValueError, TypeError, UnicodeError, TimeoutError):
             self.send_json(400, {"ok": False, "code": "bad_format"})
             return
         key = load_key()
-        result = make_feedback(report, key) if key else {"ok": False, "code": "no_key"}
+        result = respond(payload, key) if key else {"ok": False, "code": "no_key"}
         self.send_json(200, result)
 
 

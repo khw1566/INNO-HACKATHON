@@ -160,6 +160,10 @@ func _apply(pos: float) -> void:
 		ReplayProbe.apply_vehicle(ReplayProbe.find_vehicle(tree, scene_root), snap["forklift"], input_at(tick), pos / Contracts.PHYSICS_HZ)
 		ReplayProbe.apply_npcs(tree, snap.get("npcs", []), scene_root)
 		ReplayProbe.apply_cargo(tree, snap.get("cargo", []), true, scene_root)
+		if scene_root and header.get("map_id") == Contracts.HARBOR_MAP_ID:
+			var traffic := scene_root.get_node_or_null("HarborMap/Traffic")
+			if traffic:
+				traffic.apply_replay_distances(snap.get("harbor_traffic", []), pos / Contracts.PHYSICS_HZ)
 		var nc := tree.root.get_node_or_null("NightCycle")
 		if nc and nc.has_method("set_night"):
 			nc.call("set_night", float(snap.get("night_factor", 0.0)), true)
@@ -180,13 +184,21 @@ func interpolated_snapshot(pos: float) -> Dictionary:
 	var w := clampf((pos - ta) / maxf(tb - ta, 0.0001), 0.0, 1.0)
 	if w <= 0.0:
 		return a
-	return {
+	var blended := {
 		"tick": pos,
 		"forklift": _lerp_forklift(a["forklift"], b["forklift"], w),
 		"npcs": _lerp_list(a.get("npcs", []), b.get("npcs", []), w, true),
 		"cargo": _lerp_list(a.get("cargo", []), b.get("cargo", []), w, false),
 		"night_factor": lerpf(float(a.get("night_factor", 0.0)), float(b.get("night_factor", 0.0)), w),
 	}
+	var traffic_a: Array = a.get("harbor_traffic", [])
+	var traffic_b: Array = b.get("harbor_traffic", [])
+	if not traffic_a.is_empty() and traffic_a.size() == traffic_b.size():
+		var distances: Array = []
+		for index in traffic_a.size():
+			distances.append(lerpf(float(traffic_a[index]), float(traffic_b[index]), w))
+		blended["harbor_traffic"] = distances
+	return blended
 
 
 ## 재생 위치의 차량 상태(HUD 표시용).

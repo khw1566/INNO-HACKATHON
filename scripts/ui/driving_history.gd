@@ -79,7 +79,10 @@ func _build_summary() -> void:
 		var entry := _entries[i]
 		var score := " · %d점" % entry.score if int(entry.score) >= 0 else ""
 		var difficulty: String = {"easy": "쉬움", "normal": "보통", "hard": "어려움"}.get(entry.difficulty, entry.difficulty)
-		var scenario: String = {"day_shift_01": "주간", "night_shift_01": "야간", "demo_short": "데모"}.get(entry.scenario_id, entry.scenario_id)
+		var scenario: String = {
+			"day_shift_01": "주간", "night_shift_01": "야간", "demo_short": "데모",
+			"harbor_day": "부두 · 주간", "harbor_night": "부두 · 야간",
+		}.get(entry.scenario_id, entry.scenario_id)
 		var stamp := str(entry.started_at).replace("T", " ").replace("Z", " UTC")
 		_records.add_item("%s  ·  %s / %s%s" % [stamp, scenario, difficulty, score], i)
 		if entry.path == _preferred_path:

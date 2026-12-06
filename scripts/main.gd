@@ -9,6 +9,24 @@ const SLOTS := ["World", "Forklift", "Npcs", "Directors/HazardDirector", "Direct
 const DEFAULT_SPAWN := Transform3D.IDENTITY
 ## 임시 카메라 위치(지게차 로컬: 오른쪽 뒤 위).
 const PLACEHOLDER_CAMERA_OFFSET := Vector3(-3.0, 3.2, -5.5)
+const HarborMap := preload("res://scripts/map/harbor_map.gd")
+const HARBOR_ENV := preload("res://assets/map/harbor_environment.tres")
+
+
+func _enter_tree() -> void:
+	if not GameConfig.is_harbor_shift():
+		return
+	var world := $World
+	var factory := world.get_node("FactoryMap")
+	world.remove_child(factory)
+	factory.queue_free()
+	var harbor := HarborMap.new()
+	harbor.name = "HarborMap"
+	world.add_child(harbor)
+	$WorldEnvironment.environment = HARBOR_ENV.duplicate_deep()
+	$Sun.rotation_degrees = Vector3(-42, -32, 0)
+	$Sun.directional_shadow_max_distance = 155.0
+	$CameraRig/Camera3D.far = 650.0
 
 func _ready() -> void:
 	GameConfig.load_difficulty()
@@ -58,3 +76,7 @@ func place_placeholder_camera() -> void:
 ## 그룹 forklift의 첫 노드(다른 트랙이 차량을 찾을 때 경로 대신 사용).
 func get_forklift() -> Node:
 	return get_tree().get_first_node_in_group(Contracts.GROUP_FORKLIFT)
+
+
+func get_shift_map() -> Node:
+	return $World.get_child(0)

@@ -71,6 +71,9 @@ func _ready() -> void:
 		slider.editable = false
 		set_camera_mode(2)
 		return
+	markers.clear()
+	for marker in stage.replay_cameras.get_children():
+		markers.append(marker as Node3D)
 
 	feedback = SceneFlow.last_feedback if SceneFlow.replay_return == "results" else {}
 	if feedback.is_empty() and not path.is_empty():

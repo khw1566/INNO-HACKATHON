@@ -5,6 +5,11 @@ const MIX_RATE := 22050
 const ENGINE_SAMPLE_RPM := 1200.0
 const ENGINE_IDLE := preload("res://assets/audio/forklift_engine_idle.wav")
 const ENGINE_REV := preload("res://assets/audio/forklift_engine_rev.wav")
+## Car Horn.wav — 15HPanska_Ruttner_Jan, CC0 1.0. Trimmed, amplified, and looped.
+## https://commons.wikimedia.org/wiki/File:Car_Horn.wav
+const HORN := preload("res://assets/audio/forklift_horn.wav")
+const GEAR_SHIFT := preload("res://assets/audio/forklift_gear_shift.ogg")
+const PARKING_BRAKE := preload("res://assets/audio/forklift_parking_brake.ogg")
 
 var horn: AudioStreamPlayer3D
 var reverse_beeper: AudioStreamPlayer3D
@@ -12,6 +17,10 @@ var tip_beeper: AudioStreamPlayer
 var engine_idle: AudioStreamPlayer3D
 var engine_rev: AudioStreamPlayer3D
 var engine_gain := 0.0
+var gear_click: AudioStreamPlayer3D
+var parking_click: AudioStreamPlayer3D
+var previous_gear := 0
+var previous_parking_brake := true
 
 
 func _ready() -> void:
@@ -21,8 +30,13 @@ func _ready() -> void:
 	for player in [engine_idle, engine_rev]:
 		player.bus = &"Effects"
 		player.unit_size = 4.0
-	horn = _player3d("Horn", _tone([392.0, 494.0], 1.0, 0.35, 1.0), Vector3(0, 1.0, 0.4))
+	horn = _player3d("Horn", HORN, Vector3(0, 1.0, 0.4))
 	horn.bus = &"Effects"
+	gear_click = _player3d("GearShift", GEAR_SHIFT, Vector3(0, 1.0, 0.0))
+	gear_click.bus = &"Effects"
+	parking_click = _player3d("ParkingBrake", PARKING_BRAKE, Vector3(0, 1.0, 0.0))
+	parking_click.bus = &"Effects"
+	parking_click.volume_db = -8.0
 	reverse_beeper = _player3d("ReverseBeeper", _tone([1050.0], 1.0, 0.3, 0.5), Vector3(0, 1.2, -1.9))
 	reverse_beeper.bus = &"Alarm"
 	tip_beeper = AudioStreamPlayer.new()
@@ -72,6 +86,14 @@ static func _tone(freqs: Array, period: float, amp: float, duty: float) -> Audio
 
 func update(state: Contracts.VehicleState, tip_audio: bool, dt: float) -> void:
 	_update_engine(state.engine_rpm, dt)
+	if previous_gear != 0:
+		if state.gear != previous_gear:
+			gear_click.play()
+		if state.parking_brake != previous_parking_brake:
+			parking_click.pitch_scale = 1.0 if state.parking_brake else 1.13
+			parking_click.play()
+	previous_gear = state.gear
+	previous_parking_brake = state.parking_brake
 	_set_playing(horn, state.horn)
 	var reversing: bool = state.engine_running and state.direction < 0 and state.speed_kmh < -0.1
 	_set_playing(reverse_beeper, reversing)
