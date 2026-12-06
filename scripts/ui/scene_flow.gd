@@ -29,6 +29,7 @@ var replay_start_tick: int = -1
 ## 리플레이 뷰어의 "돌아가기"가 갈 곳(results 또는 lobby).
 var replay_return: String = "lobby"
 var replay_verification: Dictionary = {}
+var tutorial_difficulty := "normal"
 ## 마지막 전환 요청 경로(헤드리스 검사용). dry_run이면 실제로 씬을 바꾸지 않는다.
 var last_request: String = ""
 var dry_run: bool = false
@@ -61,7 +62,8 @@ func start_shift() -> void:
 	_change(MAIN)
 
 
-func start_tutorial() -> void:
+func start_tutorial(difficulty := "normal") -> void:
+	tutorial_difficulty = difficulty
 	_change(TUTORIAL)
 
 

@@ -78,6 +78,7 @@ var approach_checked := false
 var stop_checked := false
 var unloaded := false
 var started_moving := false
+var easy := false
 var prior_difficulty := ""
 var saved_progress: Dictionary
 var cargo: RigidBody3D
@@ -109,9 +110,13 @@ var dismissed_message := ""
 var checking_exit := false
 
 
+var coach_restarts := 0
+
+
 func _ready() -> void:
 	prior_difficulty = GameConfig.difficulty
-	GameConfig.set_difficulty("normal")
+	easy = SceneFlow.tutorial_difficulty == "easy"
+	GameConfig.set_difficulty("easy" if easy else "normal")
 	NightCycle.set_night(0.0, true)
 	SimClock.reset()
 	saved_progress = ShiftProgress.load_data()
@@ -135,7 +140,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if not prior_difficulty.is_empty() and prior_difficulty != "normal" and is_instance_valid(GameConfig):
+	if not prior_difficulty.is_empty() and is_instance_valid(GameConfig) and prior_difficulty != GameConfig.difficulty:
 		GameConfig.set_difficulty.call_deferred(prior_difficulty)
 
 
@@ -305,7 +310,9 @@ func _on_interlock_blocked(event: Dictionary) -> void:
 		return
 	var reason := str(event.get("reason", ""))
 	var hint: String = INTERLOCK_HINTS.get(reason, "")
-	if step == Step.START and reason == "parking_brake":
+	if easy:
+		hint = "W를 눌러 시동을 거세요." if reason == "no_engine" and truck.seated and step != Step.CRUSH else ""
+	elif step == Step.START and reason == "parking_brake":
 		if inspection < 4:
 			hint = "출발 전 차량과 계기판 점검을 마치세요."
 		elif not horn_checked or not lift_checked or truck.hydraulics.lift > TRAVEL_LIFT:
@@ -350,12 +357,16 @@ func _restart() -> void:
 
 
 func _enter(next: Step, safe_run := false) -> void:
+	if next == step and not prompt_raw.is_empty():
+		coach_restarts += 1
+	elif step == Step.DONE and next == Step.START:
+		coach_restarts = 0
 	if truck.tipped:
 		$CameraRig.restore_rollover_view()
 	if step in [Step.PARK, Step.DONE] and next != Step.PARK:
 		$CameraRig.set_follow_reference(NAN)
 	step = next
-	retry = safe_run
+	retry = safe_run or easy
 	awaiting = false
 	recovery_left = 0.0
 	tip_turn_seconds = 0.0
@@ -410,7 +421,7 @@ func _enter(next: Step, safe_run := false) -> void:
 			_spawn_cargo(Vector3(33.5, 0.015, 0), Vector3.RIGHT)
 			_mark("적재 팔레트", Vector3(33.5, 2.35, 0))
 		Step.DROP:
-			_place(Vector3(34.7, 0, 0), Vector3.RIGHT, true, 0.12, 2)
+			_place(Vector3(34.7, 0, 0), Vector3.RIGHT, true, 0.12, 1 if easy else 2)
 			_restore_cargo()
 			_mark("정지선", Vector3(43.5, 2.6, -2.6))
 		Step.TIP:
@@ -435,7 +446,7 @@ func _place(position: Vector3, direction := Vector3.RIGHT, running := true, lift
 	truck.seated = true
 	truck.interlock.engine_running = running
 	truck.input_router.key_state = Contracts.KEY_ON if running else Contracts.KEY_OFF
-	truck.input_router.seat_belt = running
+	truck.input_router.seat_belt = running or easy
 	truck.input_router.gear = gear
 
 
@@ -456,10 +467,10 @@ func _mark(caption: String, position: Vector3) -> void:
 	goal.show()
 
 
-## 점검 시점 사이를 부드럽게 옮기고, 점검을 마치고 착석하면 운전석 1인칭으로 들어간다.
+## 점검 시점 사이를 부드럽게 옮기고, 착석하면 난이도에 맞는 시점으로 전환한다.
 func _show_inspection() -> void:
 	if inspection >= INSPECTION_VIEWS.size():
-		$CameraRig.blend_to_mode("first_person", FIRST_PERSON_BLEND)
+		$CameraRig.blend_to_mode("follow" if easy else "first_person", FIRST_PERSON_BLEND)
 	else:
 		var view: Array = INSPECTION_VIEWS[inspection]
 		inspection_view.look_at_from_position(truck.to_global(view[0]), truck.to_global(view[1]), Vector3.UP)
@@ -469,10 +480,22 @@ func _show_inspection() -> void:
 			$CameraRig.blend_to_mode("fixed", INSPECTION_BLEND, inspection_view)
 
 
+func _start_checks_done() -> bool:
+	return inspection == 4 and horn_checked and lift_checked and truck.hydraulics.lift <= TRAVEL_LIFT
+
+
 func _filter_input(input: Contracts.InputState) -> void:
 	# 유압 판정 전에 차단해 NPC가 있는 동안 포크가 실제로 움직이지 않게 한다.
 	# 출력만 제한하므로 키보드와 콕핏 조작은 같은 연습 절차를 거친다.
 	if step == Step.START:
+		if easy:
+			if inspection < 3:
+				input.key_state = Contracts.KEY_OFF
+			if not _start_checks_done():
+				input.throttle = 0.0
+				input.parking_brake = true
+				input.direction = Contracts.DIR_NEUTRAL
+			return
 		if inspection < 3:
 			input.key_state = Contracts.KEY_OFF
 			input.parking_brake = true
@@ -556,7 +579,7 @@ func _physics_process(dt: float) -> void:
 			if inspection == 4:
 				horn_checked = horn_checked or st.horn
 				lift_checked = lift_checked or st.lift > 0.085
-			if brake_release_checked and p.x >= 2.85 and speed > 0.5:
+			if (easy or brake_release_checked) and p.x >= 2.85 and speed > 0.5:
 				_enter(Step.SPEED)
 		Step.SPEED:
 			if not retry and speed >= SPEED_DEMO_THRESHOLD:
@@ -577,7 +600,7 @@ func _physics_process(dt: float) -> void:
 				if stopped and st.lift <= TRAVEL_LIFT:
 					_enter(Step.PICKUP)
 		Step.PICKUP:
-			if stopped and st.parking_brake and st.load_attached and st.lift >= 0.09 and st.lift <= TRAVEL_LIFT:
+			if stopped and (easy or st.parking_brake) and st.load_attached and st.lift >= 0.09 and st.lift <= TRAVEL_LIFT:
 				carried_pose = truck.load_model.fork_mount.global_transform.affine_inverse() * cargo.global_transform
 				_enter(Step.DROP)
 			elif st.load_attached:
@@ -612,8 +635,8 @@ func _pickup_blocker(st: Contracts.VehicleState, stopped: bool) -> String:
 		return "화물을 너무 높이 들었습니다(현재 %.2f m). F로 바닥에서 조금 뜬 주행 높이까지 내리세요." \
 			% hud.fork_height_above_ground(st)
 	if not stopped:
-		return "차량이 아직 움직이고 있습니다. S로 완전히 멈추세요."
-	if not st.parking_brake:
+		return "차량이 아직 움직이고 있습니다. S로 감속하고 멈추면 키를 놓으세요." if easy else "차량이 아직 움직이고 있습니다. S로 완전히 멈추세요."
+	if not easy and not st.parking_brake:
 		return "주차 브레이크가 풀려 있습니다. Space로 체결하세요."
 	if st.lift < 0.09:
 		return "화물이 아직 바닥에 닿아 있습니다. R로 조금만 들어 올리세요."
@@ -738,7 +761,10 @@ func _action() -> void:
 				blocker_message = ""
 			else:
 				dismissed_message = ""
-				blocker_message = INTERLOCK_HINTS["seat_belt"] if not state.seat_belt else INTERLOCK_HINTS["no_engine"]
+				if easy:
+					blocker_message = "W를 눌러 시동을 건 뒤 계기판을 확인하세요."
+				else:
+					blocker_message = INTERLOCK_HINTS["seat_belt"] if not state.seat_belt else INTERLOCK_HINTS["no_engine"]
 	elif step == Step.PARK:
 		dismissed_message = ""
 		_try_exit(truck.get_state())
@@ -752,6 +778,12 @@ func _try_exit(st: Contracts.VehicleState) -> void:
 	checking_exit = not blocker_message.is_empty()
 	if checking_exit:
 		return
+	if easy:
+		truck.interlock.reset()
+		truck.input_router.reset()
+		truck.input_router.seat_belt = false
+		st.key_state = Contracts.KEY_OFF
+		truck.apply_snapshot({"engine_running": false, "seat_belt": false, "parking_brake": true})
 	truck.seated = false
 	truck.set_frozen(true)
 	step = Step.DONE
@@ -762,7 +794,9 @@ func _exit_blocker(st: Contracts.VehicleState) -> String:
 	if not _parking_position(st):
 		return "차량이 주차 위치에 맞지 않습니다.\n틀 안에서 앞바퀴를 노란 선에 맞추세요."
 	if absf(st.speed_kmh) >= STOPPED:
-		return "차량이 아직 움직이고 있습니다. S로 완전히 멈추세요."
+		return "차량이 아직 움직이고 있습니다. S로 감속하고 멈추면 키를 놓으세요." if easy else "차량이 아직 움직이고 있습니다. S로 완전히 멈추세요."
+	if easy:
+		return "F로 포크를 바닥까지 내린 뒤 하차하세요." if st.lift > PARK_LIFT else ""
 	if not st.parking_brake:
 		return "주차 브레이크가 풀려 있습니다. Space로 체결한 뒤 하차하세요."
 	if st.direction != Contracts.DIR_NEUTRAL:
@@ -791,6 +825,12 @@ func get_hud_data() -> Dictionary:
 	return data
 
 
+func get_coach_data() -> Dictionary:
+	return {"stage": int(step), "complete": step == Step.DONE, "guided_retry": retry,
+		"restarts": coach_restarts, "hint": prompt_raw, "blocker": blocker_shown,
+		"available_action": action_button.text if action_button.visible else ""}
+
+
 func get_minimap_zones() -> Array[Dictionary]:
 	return Course.minimap_zones()
 
@@ -799,7 +839,8 @@ func _refresh_prompt() -> void:
 	var st := truck.get_state()
 	var parked := step == Step.PARK and _parking_position(st)
 	var ready_to_unload := step == Step.UNLOAD and not unloaded and is_instance_valid(cargo) and _pallet_in_unload_bay()
-	header.text = "%d/9   %s" % [step + 1, TITLES[step]] if step != Step.DONE else TITLES[step]
+	var heading: String = "%d/%d   %s" % [step + 1, Step.DONE, TITLES[step]] if step != Step.DONE else TITLES[step]
+	header.text = "쉬움  ·  " + heading if easy else heading
 	var message := ""
 	var button := ""
 	if awaiting:
@@ -815,6 +856,8 @@ func _refresh_prompt() -> void:
 				if inspection < 3:
 					message = START_CHECKS[inspection]
 					button = "상태 확인 [E]"
+				elif easy and not st.engine_running:
+					message = "W로 시동하세요. 안전벨트는 자동으로 착용합니다."
 				elif not st.seat_belt:
 					message = "착석했습니다. 중립과 주차 브레이크를 확인하고 J로 안전벨트를 매세요."
 				elif not st.engine_running:
@@ -824,38 +867,55 @@ func _refresh_prompt() -> void:
 					button = "계기판 확인 [E]"
 				elif not horn_checked or not lift_checked or st.lift > TRAVEL_LIFT:
 					message = "정차 상태에서 H로 경적을 울리고 R로 포크를 올렸다가 F로 주행 높이까지 내리세요."
+				elif easy:
+					message = "주변을 확인한 뒤 W로 출발하세요. A / D로 조향하고 S로 감속하세요."
 				else:
 					message = "S를 밟고 1로 전진을 선택한 상태에서 Space로 주차 브레이크를 해제하세요. 주변을 확인하고 W로 출발하세요."
 			Step.SPEED:
-				message = "%.0f km/h 미만으로 주행하고 노란 정지선 전에 멈추세요." % STREET_LIMIT if retry else "체험 · 3단에서 제한속도에 가까워지면 정지 여유가 얼마나 줄어드는지 확인하세요."
+				if easy:
+					message = "W로 직진하세요. 노란 정지선 앞에서 S로 감속하고 멈추면 키를 놓으세요. 멈춘 뒤 S를 누르면 후진합니다."
+				else:
+					message = "%.0f km/h 미만으로 주행하고 노란 정지선 전에 멈추세요." % STREET_LIMIT if retry else "체험 · 3단에서 제한속도에 가까워지면 정지 여유가 얼마나 줄어드는지 확인하세요."
 			Step.CROSSING:
 				message = "통로 전에 감속하고 H로 경적을 울리세요. 정지선 앞에서 멈추고 작업자가 지나간 뒤 출발하세요." if retry else "체험 · 정지선까지 계속 전진해 작업자가 횡단할 때의 위험을 확인하세요."
 			Step.CRUSH:
 				message = "정차 상태에서 H로 작업자에게 알리세요. 작업자가 벗어난 뒤 F로 포크를 내리세요." if retry else "체험 · 포크 아래에 작업자가 있습니다. F로 내리기를 시도하세요."
 			Step.PICKUP:
-				message = "1단에서 낮은 포크를 팔레트 포켓에 맞춰 삽입하세요. S로 멈추고 Space로 주차 브레이크를 체결한 뒤, R로 화물이 바닥에서 살짝 뜰 만큼만 들어 올리세요. 너무 높이 들면 F로 내리세요."
+				if easy:
+					message = "낮은 포크를 팔레트 구멍에 맞춰 W로 천천히 접근하세요. 정차한 뒤 R로 팔레트를 살짝 들어 올리세요. 너무 높으면 F로 내리세요."
+				else:
+					message = "1단에서 낮은 포크를 팔레트 포켓에 맞춰 삽입하세요. S로 멈추고 Space로 주차 브레이크를 체결한 뒤, R로 화물이 바닥에서 살짝 뜰 만큼만 들어 올리세요. 너무 높이 들면 F로 내리세요."
 			Step.DROP:
-				message = "포크를 낮게 유지하세요. 4로 1단을 선택해 서행하고 정지선 전에 멈추세요." if retry else "체험 · 2단으로 직진해 5 km/h까지 가속한 뒤 W를 놓고 S를 깊게 밟으세요."
+				if easy:
+					message = "포크를 낮게 유지하고 W로 서행하세요. 정지선 앞에서 일찍 감속해 화물이 떨어지지 않도록 멈추세요."
+				else:
+					message = "포크를 낮게 유지하세요. 4로 1단을 선택해 서행하고 정지선 전에 멈추세요." if retry else "체험 · 2단으로 직진해 5 km/h까지 가속한 뒤 W를 놓고 S를 깊게 밟으세요."
 			Step.TIP:
 				message = "포크를 낮게 두고 곡선 전에 4 km/h 미만으로 감속하세요. 왼쪽 곡선을 따라 조향하세요." if retry else "체험 · 정차 중 R로 포크를 절반 이상 올리세요. 곡선에 진입하며 A를 눌러 왼쪽으로 돌아보세요."
 			Step.UNLOAD:
-				message = "하역 위치 확인. 후방을 확인하고 3으로 후진해 포크를 빼낸 뒤 멈추세요." if unloaded else "팔레트 중심을 하역 틀 안에 맞추세요. 멈춘 뒤 F로 바닥에 내려놓으세요."
+				if unloaded:
+					message = "후방을 확인하고 S로 후진해 포크를 뺀 뒤 멈추세요." if easy else "하역 위치 확인. 후방을 확인하고 3으로 후진해 포크를 빼낸 뒤 멈추세요."
+				else:
+					message = "팔레트 중심을 하역 틀 안에 맞추세요. 멈춘 뒤 F로 바닥에 내려놓으세요."
 			Step.PARK:
 				if parked and absf(st.speed_kmh) < STOPPED:
-					message = "주차 위치 확인\n2 중립 → Space 주차 브레이크 → F 포크 내리기 → I 전원 끄기 → J 벨트 풀기 → E 하차"
+					message = "F로 포크를 바닥까지 내린 뒤 E로 하차하세요. 주차 브레이크와 시동은 자동으로 정리됩니다." if easy else "주차 위치 확인\n2 중립 → Space 주차 브레이크 → F 포크 내리기 → I 전원 끄기 → J 벨트 풀기 → E 하차"
 				else:
 					message = "화살표를 따라 주차 틀 안으로 들어가세요. 차량 전체를 틀 안에 두고 앞바퀴를 노란 정지선에 맞춰 멈추세요."
 				button = "하차 시도 [E]"
 			Step.DONE:
 				message = "운행 전 점검, 위험 대응, 주차 및 하차를 모두 마쳤습니다."
 				button = "로비로 돌아가기 [E]"
-	if not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.CRUSH, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
+	if easy and not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.CRUSH, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
+			and not st.engine_running:
+		message += "\nW를 눌러 시동을 거세요."
+	elif not easy and not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.CRUSH, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
 			and not st.engine_running and not parked:
 		message += "\n시동이 꺼져 있습니다. 중립(2)과 주차 브레이크를 확인한 뒤 K로 다시 시동하세요."
-	elif not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
+	elif not easy and not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
 			and not st.seat_belt and not parked:
 		message += "\n이동하려면 J로 안전벨트를 착용하세요."
-	elif not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
+	elif not easy and not awaiting and not truck.tipped and step in [Step.SPEED, Step.CROSSING, Step.PICKUP, Step.DROP, Step.TIP, Step.UNLOAD, Step.PARK] \
 			and st.parking_brake and not parked and not ready_to_unload:
 		if step != Step.TIP or retry or st.lift >= 0.48:
 			message += "\n출발할 때 1로 전진을 선택하고 Space로 주차 브레이크를 해제하세요." if not unloaded \

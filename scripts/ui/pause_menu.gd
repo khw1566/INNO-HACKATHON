@@ -125,7 +125,7 @@ func leave() -> void:
 	var flow := SceneFlowScript.get_flow(get_tree())
 	if pending == "restart":
 		if tutorial_mode:
-			flow.start_tutorial()
+			flow.start_tutorial(flow.tutorial_difficulty)
 		else:
 			flow.start_shift()
 	else:

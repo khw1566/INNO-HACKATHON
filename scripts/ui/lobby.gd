@@ -3,6 +3,7 @@ extends Control
 const Style = preload("res://scripts/ui/menu_style.gd")
 const Kit = preload("res://scripts/ui/ui_kit.gd")
 const Rugged = preload("res://scripts/ui/rugged_surface.gd")
+const Icons = preload("res://scripts/ui/control_icons.gd")
 const Settings = preload("res://scripts/ui/lobby_settings.gd")
 const Flow = preload("res://scripts/ui/scene_flow.gd")
 const DrivePreview = preload("res://scenes/lobby_drive.tscn")
@@ -15,10 +16,17 @@ const DIFFICULTIES := [
 	["hard", "어려움", "운전석 1인칭", "실물 계기 · Tab 주문 확인", "운전석 조작 · 전체 안전 절차"],
 ]
 const SCENARIOS := {"day_shift_01": "주간 시프트", "night_shift_01": "야간 시프트", "demo_short": "데모"}
+const TUTORIAL_COLOR := Color("#327b72")
+const EQUIPMENT_COLOR := Color("#3a627e")
+const REPLAY_COLOR := Color("#635984")
+const UTILITY_COLOR := Color("#4b555e")
+const EXIT_COLOR := Color("#834d4b")
 
 var menu: VBoxContainer
 var start_button: Button
+var tutorial_button: Button
 var drawer: PanelContainer
+var drawer_return_focus: Button
 var settings: Settings
 var list: ItemList
 var play_button: Button
@@ -43,7 +51,8 @@ func _ready() -> void:
 	menu = VBoxContainer.new()
 	menu.add_theme_constant_override("separation", 9)
 	add_child(menu)
-	Style.place_left(menu, -290)
+	Style.place_left(menu, 0)
+	menu.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var nameplate := PanelContainer.new()
 	nameplate.custom_minimum_size.x = 408
 	nameplate.add_theme_stylebox_override("panel", Rugged.plate(Color("#232b30"), 27, 22))
@@ -59,13 +68,15 @@ func _ready() -> void:
 	var spacer := Control.new()
 	spacer.custom_minimum_size.y = 16
 	menu.add_child(spacer)
-	start_button = action(menu, "지게차 시프트 시작", show_start)
+	start_button = icon_action(menu, "지게차 시프트 시작", show_start, "fork", Kit.GOLD)
 	Style.primary(start_button)
-	action(menu, "지게차 튜토리얼 · 보통", Flow.get_flow(get_tree()).start_tutorial)
-	action(menu, "굴착기 모드", show_excavator)
-	action(menu, "리플레이 보기", show_library)
-	action(menu, "설정", show_settings)
-	action(menu, "종료", get_tree().quit)
+	for state in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		start_button.add_theme_color_override(state, Color("#211807"))
+	tutorial_button = icon_action(menu, "지게차 튜토리얼", show_tutorial, "manual", TUTORIAL_COLOR)
+	icon_action(menu, "굴착기 모드", show_excavator, "excavator", EQUIPMENT_COLOR)
+	icon_action(menu, "리플레이 보기", show_library, "replay", REPLAY_COLOR)
+	icon_action(menu, "설정", show_settings, "gear", UTILITY_COLOR)
+	icon_action(menu, "종료", get_tree().quit, "power", EXIT_COLOR)
 	start_button.grab_focus()
 	add_lobby_readouts()
 
@@ -111,7 +122,23 @@ func action(parent: Control, caption: String, callback: Callable) -> Button:
 	return button
 
 
-func open_drawer(title: String) -> VBoxContainer:
+func icon_action(parent: Control, caption: String, callback: Callable, symbol: String, face: Color) -> Button:
+	var button := action(parent, caption, callback)
+	button.icon = Icons.symbol(symbol, Color.WHITE)
+	button.add_theme_constant_override("icon_max_width", 26)
+	button.add_theme_constant_override("h_separation", 14)
+	button.add_theme_stylebox_override("normal", Rugged.plate(face, 26, 8))
+	button.add_theme_stylebox_override("hover", Rugged.plate(face.lightened(0.12), 26, 8, true))
+	button.add_theme_stylebox_override("pressed", Rugged.plate(face.darkened(0.12), 26, 8, true))
+	button.add_theme_color_override("font_pressed_color", Kit.INK)
+	var icon_color := face.lightened(0.67)
+	for state in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+		button.add_theme_color_override(state, icon_color)
+	return button
+
+
+func open_drawer(title: String, return_focus: Button = null) -> VBoxContainer:
+	drawer_return_focus = return_focus
 	menu.hide()
 	drawer = PanelContainer.new()
 	drawer.add_theme_stylebox_override("panel", Rugged.plate(Color("#262e33"), 27, 22))
@@ -128,6 +155,18 @@ func open_drawer(title: String) -> VBoxContainer:
 	box.add_child(Kit.label(title, 34, Kit.INK, true))
 	box.add_child(Rugged.HazardStripe.new())
 	return box
+
+
+func show_tutorial() -> void:
+	var box := open_drawer("튜토리얼 난이도 선택", tutorial_button)
+	var easy := icon_action(box, "쉬움\n3인칭 시점 · 자동 시동 · 간편 조작",
+		SceneFlow.start_tutorial.bind("easy"), "steer", TUTORIAL_COLOR)
+	easy.custom_minimum_size.y = 94
+	var normal := icon_action(box, "보통\n수동 조작 · 사고 상황 체험",
+		SceneFlow.start_tutorial, "warn", EQUIPMENT_COLOR)
+	normal.custom_minimum_size.y = 94
+	icon_action(box, "뒤로", back_to_menu, "return", UTILITY_COLOR)
+	easy.grab_focus()
 
 
 func show_start() -> void:
@@ -262,7 +301,9 @@ func back_to_menu() -> void:
 		drawer = null
 	settings.hide()
 	menu.show()
-	start_button.grab_focus()
+	var focus := drawer_return_focus if is_instance_valid(drawer_return_focus) else start_button
+	drawer_return_focus = null
+	focus.grab_focus()
 
 
 func _unhandled_input(event: InputEvent) -> void:

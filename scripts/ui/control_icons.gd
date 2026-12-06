@@ -72,6 +72,18 @@ static func symbol(kind: String, tint: Color) -> ImageTexture:
 			path = "M12 8a4 4 0 1 0 .01 0z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2"
 		"check":
 			path = "M5 12l5 5 9-10"
+		"manual":
+			path = "M12 6v14 M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1"
+		"excavator":
+			path = "M4 16h8a2 2 0 0 1 0 4H4a2 2 0 0 1 0-4z M5 16v-5h6l2 5 M10 11l5-6 4 2 1 8 M18 15h4l-1 4h-3z"
+		"replay":
+			path = "M4 10a8 8 0 1 1 1 7 M3 5v5h5 M11 9l5 3-5 3z"
+		"sharing":
+			path = "M7.5 10.5l8-4 M7.5 13.5l8 4 M8 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z M21 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z M21 19a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"
+		"power":
+			path = "M12 3v9 M7 6a8 8 0 1 0 10 0"
+		"return":
+			path = "M20 12H4 M10 6l-6 6 6 6"
 		_:
 			path = "M12 3a9 9 0 1 0 .01 0z"
 	var image := Image.new()
